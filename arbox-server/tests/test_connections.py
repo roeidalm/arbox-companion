@@ -72,6 +72,25 @@ def brand_entry(public, whitelabel="Arbox"):
     return next(c for c in public["connections"] if c["whitelabel"] == whitelabel)
 
 
+async def test_friendships_use_the_active_branded_client_without_profile_persistence(registry, monkeypatch, tmp_path):
+    original = FakeClient.profile
+    async def profile(client):
+        data = await original(client)
+        data['friend_connection'] = [{'id': 8 if client.whitelabel == 'Arbox' else 9,
+                                      'user': {'id': 42, 'full_name': 'Transient friend'}}]
+        return data
+    monkeypatch.setattr(FakeClient, 'profile', profile)
+    arbox = brand_entry(await registry.discover())
+    registry.enable(arbox['id'], 2)
+    registry.active_box_id = lambda: 2
+    assert 'friend_connection' not in await registry.profile()
+    assert (await registry.friend_connections())[0]['id'] == 8
+    registry.active_box_id = lambda: 1
+    assert (await registry.friend_connections())[0]['id'] == 9
+    persisted = (tmp_path / 'connections.json').read_text()
+    assert 'friend_connection' not in persisted and 'Transient friend' not in persisted
+
+
 async def test_discovery_isolated_and_explicit_enable_survives_restart(registry, tmp_path):
     original_credentials = (tmp_path / "credentials.json").read_bytes()
     public = await registry.discover()

@@ -370,6 +370,15 @@ class ArboxClient:
             raise ArboxError("Unexpected friend search response")
         return data
 
+    async def friend_connections(self) -> list[dict]:
+        # Connections.profile() is a sanitized discovery snapshot. Read through
+        # the selected native client so friendships stay transient and branded.
+        profile = await self.profile()
+        rows = profile.get("friend_connection", []) if isinstance(profile, dict) else None
+        if not isinstance(rows, list):
+            raise ArboxError("Unexpected friend list response")
+        return rows
+
     async def friend_action(self, user_id: int, action: str) -> dict:
         return await self._request("POST", "/api/v2/friendConnection", {
             "id": user_id, "action": action, "profile": False,

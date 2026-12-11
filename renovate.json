@@ -5,7 +5,9 @@
     "docker:pinDigests",
     "helpers:pinGitHubActionDigests"
   ],
-  "dependencyDashboard": false,
+  "dependencyDashboard": {
+    "enabled": false
+  },
   "packageRules": [
     {
       "matchManagers": [
@@ -14,13 +16,15 @@
       "pinDigests": false
     },
     {
-      "matchManagers": [
-        "github-actions"
+      "matchPackageNames": [
+        "*"
       ],
-      "groupName": "github actions",
-      "schedule": [
-        "before 6am on monday"
-      ]
+      "groupName": "all dependencies",
+      "groupSlug": "all-dependencies",
+      "separateMajorMinor": false,
+      "separateMinorPatch": false,
+      "separateMultipleMajor": false,
+      "automerge": false
     }
   ]
 }

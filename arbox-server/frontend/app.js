@@ -169,6 +169,7 @@ async function loadStudioSwitch({useDefault = false} = {}) {
       const previous = state.selectedStudioId;
       attendees.close();
       state.nativeFeatures?.close();
+      state.standbyPolicy?.close();
       select.disabled = true;
       try {
         await api("/api/studios/select", {
@@ -535,6 +536,7 @@ function initScheduleFromURL(restoreDate = false) {
 function showView(name, push = true) {
   attendees.close();
   state.nativeFeatures?.close();
+  state.standbyPolicy?.close();
   state.view = name;
   $$(".view").forEach((v) => { v.hidden = true; });
   $(`#view-${name}`).hidden = false;
@@ -1018,6 +1020,22 @@ function renderSchedule() {
   updateScheduleURL();
 }
 
+function standbyPolicyButton(s) {
+  if (!state.apiKey || s.booking_option === 'past' || s.user_booked != null) return null;
+  const studio = state.selectedStudioId;
+  const button = document.createElement('button');
+  button.type = 'button'; button.className = 'standby-policy-button'; button.textContent = 'אישור מקום בהמתנה';
+  button.onclick = () => {
+    if (studio !== state.selectedStudioId) return;
+    state.standbyPolicy?.close();
+    state.standbyPolicy = ArboxNative.openStandbyPolicy({document, session: s,
+      getStudio: () => state.selectedStudioId,
+      request: (path, studio, options = {}) => api(path, {...options, headers: {'X-Arbox-Studio-Id': String(studio)}}),
+      toast});
+  };
+  return button;
+}
+
 function renderSession(s) {
   const el = document.createElement("div");
   el.className = "session" + (s.booking_option === "past" ? " past" : "");
@@ -1092,6 +1110,8 @@ function renderSession(s) {
   if (act) btns.appendChild(act);
   row2.appendChild(btns);
   el.appendChild(row2);
+  const standbyPolicy = standbyPolicyButton(s);
+  if (standbyPolicy) el.append(standbyPolicy);
   return el;
 }
 
@@ -1571,6 +1591,8 @@ async function renderMineData(data, studio, quotaLoad) {
       }
     }
 
+    const standbyPolicy = standbyPolicyButton(s);
+    if (standbyPolicy) grow.append(standbyPolicy);
     c.appendChild(grow);
     const badge = statusBadge(s);
     if (badge) c.appendChild(badge);
@@ -3183,6 +3205,7 @@ function renderStudioPreferences(data, host) {
   StudioManagement.mount(host, data, api, async () => {
     attendees.close();
     state.nativeFeatures?.close();
+    state.standbyPolicy?.close();
     state.memberships = [];
     state.membershipOverrides.clear();
     state.watchlist.clear();
@@ -3495,6 +3518,7 @@ async function loadSettings() {
   $('#discordChannel').value = s.discord.channel_id || '';
   renderNotificationRoutes(s);
   state.nativeFeatures?.close();
+  state.standbyPolicy?.close();
   state.nativeFeatures = ArboxNative.mount({document, host: $('#nativeFeatures'), getStudio: () => state.selectedStudioId,
     request: (path, studio, options = {}) => api(path, {...options, headers: {'X-Arbox-Studio-Id': String(studio)}}),
     confirm: message => confirm(message), toast});

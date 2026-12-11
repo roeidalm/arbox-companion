@@ -40,6 +40,12 @@ approval or booking was submitted during this investigation.
   automatic acceptance only when at least X hours remain until class. The
   preference is separate for each account, studio and location; changing the
   account cannot silently inherit automatic acceptance.
+* Each class occurrence can inherit that studio default or override it with
+  its own mode and cutoff. Class settings are available in the schedule and
+  My classes. An explicit choice remains independent of later studio changes;
+  restoring inheritance follows the current default. A rescheduled or otherwise
+  changed occurrence with an override falls back to notification only until
+  reviewed, and saving requires the current occurrence identity.
 * Accept only an allocated offer for the current member and exact waitlist
   entry with a valid future approval deadline. Re-read the class and recheck
   the policy and cutoff immediately before submission. The HTTP transport

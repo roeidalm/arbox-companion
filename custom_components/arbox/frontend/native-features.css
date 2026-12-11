@@ -4,6 +4,7 @@
 .native-option input { width:auto; flex:none; }
 .native-option strong,.native-option small { display:block; }
 .native-option span { min-width:0; overflow-wrap:anywhere; }
+.standby-policy-button { max-width:100%; margin-block:.5rem; white-space:normal; }
 .native-item { padding:1rem 0; border-bottom:1px solid #8884; }
 .native-item p { white-space:pre-wrap; overflow-wrap:anywhere; }
 .native-item button { margin-inline-end:.5rem; }

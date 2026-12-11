@@ -3,6 +3,12 @@
 This file describes user-facing changes. Published artifacts and generated commit
 lists are available in [GitHub Releases](https://github.com/roeidalm/arbox-companion/releases).
 
+## 1.69.0
+
+- Set waitlist approval separately for each class occurrence from the schedule or My classes, with an explicit option to follow the studio default. Class choices override the default, and returning to inheritance follows later studio changes.
+- Scope occurrence choices to the member, studio and location. Recheck the effective policy before accepting. Changed class details pause automatic acceptance until the current occurrence is reviewed, and stale editors cannot save over rescheduled classes.
+- Home Assistant integration 3.9.0 includes the same occurrence selector and existing read/action permissions.
+
 ## 1.68.0
 
 - Choose per account and studio whether a waitlist offer requires a manual response, is always accepted automatically, or is accepted only when at least the selected number of hours remain before class. The default is notification only.

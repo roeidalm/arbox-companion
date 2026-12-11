@@ -28,7 +28,9 @@ See the [Moveom investigation and verification boundary](docs/moveom-parity.md).
 Active waitlists are checked every minute. Arbox can promote automatically or
 require approval. Settings → Studio → “כשמתפנה מקום בהמתנה” lets you choose
 manual approval, automatic approval, or automatic approval only at least X
-hours before class; notification only is the default. Studio-controlled direct
+hours before class; notification only is the default. Each occurrence also has
+an “אישור מקום בהמתנה” control in the schedule and My classes: follow the studio
+default or save an independent choice for that date. Studio-controlled direct
 promotions cannot be prevented by this setting. Shared native-event receipts prevent
 duplicate forwarding across inbox/feed paths. See the
 [waitlist contracts and validation limits](docs/moveom-waitlist.md).

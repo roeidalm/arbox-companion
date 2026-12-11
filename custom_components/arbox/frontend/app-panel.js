@@ -8,7 +8,7 @@ import {calendarLinks} from './session-calendar.js?v=1';
 import {filterPicker, workoutSummary} from './filter-picker.js?v=2';
 import './attendees.js?v=4';
 import './cancel-confirmation.js?v=1';
-import './native-features.js?v=2';
+import './native-features.js?v=3';
 
 const TABS = [
   ["overview", "◈", "סקירה"],
@@ -123,6 +123,7 @@ export class ArboxAppPanel extends HTMLElement {
     if (this._built && value.connected === false) {
       this._attendees?.close();
       this._nativeFeatures?.close();
+      this._standbyPolicy?.close();
       this.connectionError(
         "החיבור ל־Home Assistant נותק. הנתונים המוצגים הם מהטעינה האחרונה.",
       );
@@ -149,6 +150,7 @@ export class ArboxAppPanel extends HTMLElement {
   }
   disconnectedCallback() {
     this._nativeFeatures?.close();
+    this._standbyPolicy?.close();
     this._attendees?.destroy();
     clearInterval(this._timer);
     window.removeEventListener("hashchange", this._onLocation);
@@ -212,6 +214,7 @@ export class ArboxAppPanel extends HTMLElement {
       );
       this._attendees?.close();
       this._nativeFeatures?.close();
+      this._standbyPolicy?.close();
       this._data = {};
       this._contexts = {};
       this._currentContext = null;
@@ -265,7 +268,7 @@ export class ArboxAppPanel extends HTMLElement {
     const attendeesCSS = node('link'); attendeesCSS.rel = 'stylesheet';
     attendeesCSS.href = new URL('./attendees.css?v=2', import.meta.url).href;
     const nativeCSS = node('link'); nativeCSS.rel = 'stylesheet';
-    nativeCSS.href = new URL('./native-features.css?v=1', import.meta.url).href;
+    nativeCSS.href = new URL('./native-features.css?v=2', import.meta.url).href;
     this._attendees?.destroy();
     this.shadowRoot.replaceChildren(css, membershipCSS, attendeesCSS, nativeCSS, this._shell);
     this._attendees = globalThis.Attendees.create({document, mount: this.shadowRoot,
@@ -305,6 +308,7 @@ export class ArboxAppPanel extends HTMLElement {
     if (previousTab !== this._tab) {
       this._attendees?.close();
       this._nativeFeatures?.close();
+      this._standbyPolicy?.close();
       this._filtersByTab ||= {};
       this._filtersByTab[previousTab] = this._filters;
       this._filters = this._filtersByTab[this._tab] || {};
@@ -417,6 +421,7 @@ export class ArboxAppPanel extends HTMLElement {
       if (this._currentContext?.studio_id !== nextContext.studio_id) {
         this._attendees?.close();
         this._nativeFeatures?.close();
+        this._standbyPolicy?.close();
         this._data = {};
         this._contexts = {};
         this._journalState = null;
@@ -447,6 +452,7 @@ export class ArboxAppPanel extends HTMLElement {
         if (e.code === "forbidden") {
           this._attendees?.close();
           this._nativeFeatures?.close();
+          this._standbyPolicy?.close();
           this._data = {};
           this._contexts = {};
           this._currentContext = null;
@@ -685,6 +691,7 @@ export class ArboxAppPanel extends HTMLElement {
     if (planning && planning.state !== 'ready') card.append(node('p', planning.reason, 'mine-reason warning'));
     const actions = node('div', null, 'mine-actions');
     actions.append(this.attendeesButton(s));
+    if (s.user_booked == null) actions.append(this.standbyPolicyButton(s));
     const entry = this._entry.entry_id, studio = this.context().studio_id;
     if (!s.automation_skipped) actions.append(calendarLinks(s, async () => {
       if (entry !== this._entry.entry_id || studio !== this.context().studio_id) throw new Error('הסטודיו השתנה. פתחו את האימון מחדש');
@@ -722,6 +729,7 @@ export class ArboxAppPanel extends HTMLElement {
   }
   render_studio() {
     this._nativeFeatures?.close();
+    this._standbyPolicy?.close();
     const nativeHost = node('section'); this._content.append(nativeHost);
     this._nativeFeatures = globalThis.ArboxNative.mount({document, host: nativeHost, mount: this.shadowRoot,
       getStudio: () => this.context().studio_id, canWrite: () => this.canWrite(),
@@ -1142,10 +1150,30 @@ export class ArboxAppPanel extends HTMLElement {
     } catch (error) { this.toast(error.message); }
     finally { this._cancelPreparing = false; }
   }
+  standbyPolicyButton(s) {
+    const entry = this._entry.entry_id, studio = this.context().studio_id;
+    return button('אישור מקום בהמתנה', () => {
+      if (entry !== this._entry.entry_id || studio !== this.context().studio_id) return;
+      this._standbyPolicy?.close();
+      this._standbyPolicy = globalThis.ArboxNative.openStandbyPolicy({document, mount: this.shadowRoot, session: s,
+        getStudio: () => this.context().studio_id,
+        canWrite: () => entry === this._entry.entry_id && this.canWrite(),
+        request: (path, target, options) => this.nativeRequest(path, target, options), toast: text => this.toast(text)});
+    }, 'standby-policy-button');
+  }
   async nativeRequest(path, studio, options = {}) {
     const entry = this._entry.entry_id;
     if (studio !== this.context().studio_id) throw Error('הסטודיו השתנה. פתחו את החלון מחדש');
     const url = new URL(path, 'http://arbox.invalid');
+    const classPolicy = url.pathname.match(/^\/api\/schedule\/(\d+)\/standby-policy$/);
+    if (classPolicy) {
+      if (options.method === 'PUT')
+        return this.act('class_standby_policy_save', {schedule_id: Number(classPolicy[1]), ...JSON.parse(options.body)}, this.context(), {close: false});
+      const result = await this.read('class_standby_policy', {studio_id: studio, schedule_id: Number(classPolicy[1])});
+      if (entry !== this._entry.entry_id || studio !== this.context().studio_id || result.context?.studio_id !== studio)
+        throw Error('החיבור השתנה. פתחו את החלון מחדש');
+      return result.data;
+    }
     if (url.pathname === '/api/standby-policy') {
       if (options.method === 'PUT')
         return this.act('standby_policy_save', JSON.parse(options.body), this.context(), {close: false});
@@ -1364,6 +1392,7 @@ export class ArboxAppPanel extends HTMLElement {
       ),
       node("p", s.registration_note || ""),
     );
+    if (s.user_booked == null) body.append(this.standbyPolicyButton(s));
     if (!this.canWrite()) {
       body.append(node("p", "החשבון שלך מוגדר לצפייה בלבד.", "muted"));
       return;

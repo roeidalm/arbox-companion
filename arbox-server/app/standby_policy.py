@@ -52,6 +52,44 @@ async def save_policy(engine, value):
     return policy
 
 
+def occurrence_token(local):
+    fields = [local['schedule_id'], local['date'], str(local.get('start_time'))[:5],
+              str(local.get('end_time'))[:5], local.get('category_id'), local.get('coach_id')]
+    return hashlib.sha256(json.dumps(fields).encode()).hexdigest()
+
+
+def class_key(engine, local):
+    return f"standby_class_policy:{scope(engine)}:{local['schedule_id']}"
+
+
+async def class_policy(engine, local):
+    studio = await get_policy(engine)
+    saved = await engine.store.get_meta(class_key(engine, local))
+    result = {'studio_policy': studio, 'policy': None, 'effective_policy': studio, 'source': 'studio',
+              'occurrence_token': occurrence_token(local)}
+    if saved is not None:
+        try:
+            override = validate(saved['policy'])
+            if saved['occurrence_token'] != result['occurrence_token']:
+                raise ValueError('Class changed')
+            result.update(policy=override, effective_policy=override, source='class')
+        except (ValueError, TypeError, KeyError):
+            # A changed occurrence must not silently inherit an automatic
+            # studio default. Ask for a new decision on its current details.
+            result.update(policy=dict(DEFAULT), effective_policy=dict(DEFAULT), source='changed')
+    return result
+
+
+async def save_class_policy(engine, local, value):
+    if value == {'mode': 'inherit'}:
+        await engine.store.set_meta(class_key(engine, local), None)
+    else:
+        override = validate(value)
+        await engine.store.set_meta(class_key(engine, local), {
+            'policy': override, 'occurrence_token': occurrence_token(local)})
+    return await class_policy(engine, local)
+
+
 def instant(value, tz):
     if not isinstance(value, str) or len(value) > 50 or "T" not in value and " " not in value:
         raise ValueError("Unknown instant")
@@ -136,8 +174,8 @@ async def process_offers(engine, watching, raw_rows):
     if not raw_rows:
         return
     account = scope(engine)
-    policy = await get_policy(engine)
     for local in watching:
+        policy = (await class_policy(engine, local))['effective_policy']
         raw = next((r for r in raw_rows if r.get("id") == local["schedule_id"]), None)
         pending = offer(engine, raw, local)
         if not pending:
@@ -171,7 +209,7 @@ async def process_offers(engine, watching, raw_rows):
                                                      local["date"], local["date"])
         fresh = next((r for r in rows if r.get("id") == local["schedule_id"]), None)
         current = offer(engine, fresh, local)
-        latest_policy = await get_policy(engine)
+        latest_policy = (await class_policy(engine, local))['effective_policy']
         if (scope(engine) != account or current != pending or latest_policy != policy):
             await announce(engine, local, pending, key, "פרטי ההצעה השתנו; יש לבדוק באפליקציית הסטודיו.")
             continue

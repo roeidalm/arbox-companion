@@ -18,6 +18,7 @@ class PanelTests(unittest.IsolatedAsyncioTestCase):
         with patch.object(api, 'request', request):
             for resource, path, params in [
                 ('registration_options', '/schedule/123/registration-options', {'schedule_id': 123}),
+                ('class_standby_policy', '/schedule/123/standby-policy', {'schedule_id': 123}),
                 ('community_friends', '/community/friends', {'query': 'Test'}),
                 ('community_shop', '/community/shop', {}),
                 ('community_shop_detail', '/community/shop/42', {'product_id': 42}),
@@ -211,6 +212,13 @@ class PanelTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(kw['headers']['X-Arbox-Studio-Id'], '8')
         self.assertEqual(kw['json'], msg['data'])
         self.assertEqual(api.READS['community_standby_policy'], ('/standby-policy', {'studio_id'}))
+        self.server._session.request.reset_mock()
+        msg.update(action='class_standby_policy_save', data={
+            'schedule_id': 123, 'mode': 'inherit', 'occurrence_token': 'current-details'})
+        await api.ws_action.__wrapped__(self.hass, self.conn, msg)
+        args, kw = self.server._session.request.call_args
+        self.assertEqual(args, ('PUT', 'http://internal-arbox:8000/api/schedule/123/standby-policy'))
+        self.assertEqual(kw['json'], {'mode': 'inherit', 'occurrence_token': 'current-details'})
 
     async def test_membership_editor_requires_action_access_and_uses_fixed_path(self):
         self.entry.options[api.VIEW_USERS] = ['user']

@@ -167,6 +167,69 @@ async def test_policy_is_bound_to_account_studio_and_location(offer_engine):
     assert (await policy.get_policy(e))['mode'] == 'always'
 
 
+@pytest.mark.parametrize('studio,override,expected', [
+    ({'mode': 'always', 'min_hours_before': 4}, {'mode': 'notify', 'min_hours_before': 4}, False),
+    ({'mode': 'notify', 'min_hours_before': 4}, {'mode': 'always', 'min_hours_before': 4}, True),
+    ({'mode': 'before_cutoff', 'min_hours_before': 4}, {'mode': 'before_cutoff', 'min_hours_before': 5}, False),
+    ({'mode': 'before_cutoff', 'min_hours_before': 5}, {'mode': 'before_cutoff', 'min_hours_before': 4}, True),
+])
+async def test_occurrence_override_controls_the_actual_acceptance(offer_engine, studio, override, expected):
+    e = offer_engine
+    await policy.save_policy(e, studio)
+    await policy.save_class_policy(e, e.local, override)
+    await process(e)
+    assert e.client.approve_standby.await_count == int(expected)
+
+
+async def test_inheritance_is_live_but_explicit_class_choice_is_independent(offer_engine):
+    e = offer_engine
+    other = {**e.local, 'schedule_id': 702}
+    assert (await policy.class_policy(e, e.local))['source'] == 'studio'
+    await policy.save_class_policy(e, e.local, {'mode': 'notify', 'min_hours_before': 2})
+    await policy.save_policy(e, {'mode': 'always', 'min_hours_before': 4})
+    assert (await policy.class_policy(e, e.local))['effective_policy']['mode'] == 'notify'
+    assert (await policy.class_policy(e, other))['effective_policy']['mode'] == 'always'
+    result = await policy.save_class_policy(e, e.local, {'mode': 'inherit'})
+    assert result['source'] == 'studio' and result['policy'] is None
+    assert result['effective_policy']['mode'] == 'always'
+    await policy.save_policy(e, {'mode': 'before_cutoff', 'min_hours_before': 7})
+    assert (await policy.class_policy(e, e.local))['effective_policy']['min_hours_before'] == 7
+
+
+async def test_changed_occurrence_does_not_inherit_automatic_studio_default(offer_engine):
+    e = offer_engine
+    await policy.save_policy(e, {'mode': 'always', 'min_hours_before': 4})
+    await policy.save_class_policy(e, e.local, {'mode': 'always', 'min_hours_before': 4})
+    e.local['start_time'] = '17:00:00'; e.raw['time'] = '17:00:00'
+    assert (await policy.class_policy(e, e.local))['source'] == 'changed'
+    await process(e)
+    e.client.approve_standby.assert_not_awaited()
+    assert 'אישור ידני' in e.notifier.send.call_args.args[0]
+
+
+async def test_class_policy_changed_during_refresh_stops_acceptance(offer_engine):
+    e = offer_engine
+    await policy.save_policy(e, {'mode': 'always', 'min_hours_before': 4})
+    async def changed(*args):
+        await policy.save_class_policy(e, e.local, {'mode': 'notify', 'min_hours_before': 4})
+        return [e.raw]
+    e.client.schedule_between.side_effect = changed
+    await process(e)
+    e.client.approve_standby.assert_not_awaited()
+
+
+async def test_class_override_is_persistent_and_scoped_to_member_studio_and_location(offer_engine):
+    e = offer_engine
+    await policy.save_class_policy(e, e.local, {'mode': 'always', 'min_hours_before': .5})
+    for obj, name, value in [(e.client, 'user_id', 8), (e.syncer, 'box_id', 11), (e.syncer, 'location_id', 21)]:
+        old = getattr(obj, name); setattr(obj, name, value)
+        assert (await policy.class_policy(e, e.local))['source'] == 'studio'
+        setattr(obj, name, old)
+    filename = (await (await e.store.db.execute('PRAGMA database_list')).fetchone())[2]
+    await e.store.close(); e.store = Store(filename); await e.store.open(); e.store.active_box_id = 10
+    assert (await policy.class_policy(e, e.local))['effective_policy']['mode'] == 'always'
+
+
 def test_local_time_and_dst_are_handled_without_server_timezone_assumptions():
     tz = ZoneInfo('Asia/Jerusalem')
     assert policy.instant('2026-12-12 18:00:00', tz) == datetime(2026, 12, 12, 16, tzinfo=timezone.utc)
@@ -208,3 +271,29 @@ def test_policy_api_is_authenticated_validated_and_studio_bound(client):
         assert client.get('/api/standby-policy', headers=headers).json()['policy'] == value
     assert client.put('/api/standby-policy', json=value,
                       headers={**headers, 'X-Arbox-Studio-Id': '11'}).status_code == 409
+
+
+def test_occurrence_api_requires_current_details_and_can_restore_inheritance(client):
+    s = client.app.state; s.syncer.box_id = 10; s.syncer.location_id = 20; s.store.active_box_id = 10
+    headers = {'X-Api-Key': api_key(client), 'X-Arbox-Studio-Id': '10'}
+    raw = {'id': 701, 'box_fk': 10, 'date': '2026-12-12', 'time': '18:00',
+           'end_time': '19:15', 'box_categories': {'id': 3, 'name': 'Movement'}}
+    client.portal.call(s.store.upsert_sessions, [raw])
+    path = '/api/schedule/701/standby-policy'
+    assert client.get(path).status_code == 401
+    assert client.put(path, json={'mode': 'inherit'}).status_code == 401
+    view = client.get(path, headers=headers).json()
+    assert view['source'] == 'studio' and view['policy'] is None
+    assert view['session']['category_name'] == 'Movement' and 'raw_json' not in view
+    token = view['occurrence_token']
+    value = {'mode': 'before_cutoff', 'min_hours_before': .5, 'occurrence_token': token}
+    assert client.put(path, headers=headers, json=value).json()['source'] == 'class'
+    assert client.get('/api/standby-policy', headers=headers).json()['policy'] == policy.DEFAULT
+    assert client.put(path, headers={**headers, 'X-Arbox-Studio-Id': '11'}, json=value).status_code == 409
+    assert client.get('/api/schedule/999/standby-policy', headers=headers).status_code == 404
+    assert client.put(path, headers=headers, json={**value, 'extra': True}).status_code == 422
+    client.portal.call(s.store.upsert_sessions, [{**raw, 'time': '17:00'}])
+    assert client.put(path, headers=headers, json=value).status_code == 409
+    view = client.get(path, headers=headers).json(); assert view['source'] == 'changed'
+    response = client.put(path, headers=headers, json={'mode': 'inherit', 'occurrence_token': view['occurrence_token']})
+    assert response.status_code == 200 and response.json()['policy'] is None

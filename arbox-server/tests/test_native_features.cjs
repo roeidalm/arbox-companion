@@ -1,5 +1,5 @@
 const test = require('node:test'), assert = require('node:assert/strict');
-const {validOffer, chooseRegistration, mount} = require('../frontend/native-features.js');
+const {validOffer, chooseRegistration, mount, openStandbyPolicy} = require('../frontend/native-features.js');
 class Element {
   constructor(tag) { this.tagName = tag; this.children = []; this.events = {}; this.attributes = {}; this.textContent = ''; this.checked = false; }
   append(...children) { this.children.push(...children); }
@@ -15,6 +15,39 @@ const descend = node => [node, ...(node.children || []).filter(n => typeof n ===
 const offer = () => ({kind: 'single_class', name: 'שלם על Movement', price: 0, available: true, token: 'x'.repeat(32)});
 const response = () => ({studio_id: 10, schedule_id: 701, options: [offer()]});
 const deferred = () => {let resolve; const promise = new Promise(r => resolve = r); return {promise, resolve};};
+
+const classView = () => ({studio_id: 10, schedule_id: 701, occurrence_token: 'current-details',
+  session: {category_name: 'Movement', date: '2026-12-12', start_time: '18:00'},
+  source: 'studio', policy: null, studio_policy: {mode: 'notify', min_hours_before: 4},
+  effective_policy: {mode: 'notify', min_hours_before: 4}});
+
+test('per-class selector offers inheritance and writes only the occurrence path and current identity', async () => {
+  const doc = document(), calls = [];
+  const ui = openStandbyPolicy({document: doc, session: {schedule_id: 701}, getStudio: () => 10,
+    request: async (path, studio, options) => {calls.push({path, studio, options}); return classView();}});
+  await ui.ready;
+  const nodes = descend(doc.body), radios = nodes.filter(n => n.type === 'radio');
+  assert.equal(radios.length, 4); assert.equal(radios[0].value, 'inherit'); assert.equal(radios[0].checked, true);
+  const form = nodes.find(n => n.tagName === 'form'), hours = nodes.find(n => n.type === 'number');
+  radios[0].checked = false; radios[3].checked = true; radios[3].onchange(); hours.value = '.5';
+  await form.onsubmit({preventDefault() {}});
+  assert.deepEqual(calls[1], {path: '/api/schedule/701/standby-policy', studio: 10,
+    options: {method: 'PUT', body: JSON.stringify({mode: 'before_cutoff', min_hours_before: .5, occurrence_token: 'current-details'})}});
+  radios[3].checked = false; radios[0].checked = true; radios[0].onchange();
+  await form.onsubmit({preventDefault() {}});
+  assert.deepEqual(JSON.parse(calls[2].options.body), {mode: 'inherit', occurrence_token: 'current-details'});
+  assert.ok(calls.every(c => c.path === '/api/schedule/701/standby-policy'));
+});
+
+test('class choices cannot render after a studio switch or for a mismatched occurrence', async () => {
+  for (const mismatch of [false, true]) {
+    const doc = document(), data = deferred(); let studio = 10;
+    const ui = openStandbyPolicy({document: doc, session: {schedule_id: 701}, getStudio: () => studio, request: () => data.promise});
+    if (!mismatch) studio = 11;
+    data.resolve({...classView(), ...(mismatch ? {schedule_id: 702} : {})}); await ui.ready;
+    assert.equal(descend(doc.body).filter(n => n.type === 'radio').length, 0);
+  }
+});
 
 test('waitlist policy keeps manual default and sends only the selected studio preference', async () => {
   const doc = document(), host = new Element('section'), calls = [];

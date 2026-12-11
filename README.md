@@ -25,6 +25,10 @@ Settings → Notifications can opt into forwarding new Arbox inbox updates every
 five minutes through the existing channels' **studio messages** kind. Initial
 history is not resent and Moveom's device push registration is untouched.
 See the [Moveom investigation and verification boundary](docs/moveom-parity.md).
+Active waitlists are checked every minute. Arbox can promote automatically or
+require approval in the studio app. Shared native-event receipts prevent
+duplicate forwarding across inbox/feed paths. See the
+[waitlist contracts and validation limits](docs/moveom-waitlist.md).
 
 **One Arbox client only:** the integration talks to the server, the server
 talks to Arbox. Never run the old direct-to-Arbox integration alongside the

@@ -216,8 +216,10 @@ async def lifespan(app: FastAPI):
     # refresh the one-shot opening jobs as the window rolls forward
     scheduler.add_job(in_studios(rules_engine.schedule_openings), IntervalTrigger(minutes=30))
     # fast standby watch: no-ops instantly unless a waitlist spot is held
-    scheduler.add_job(in_studios(rules_engine.standby_watch_tick), IntervalTrigger(minutes=5))
-    scheduler.add_job(in_studios(rules_engine.studio_messages_tick), IntervalTrigger(hours=1))
+    scheduler.add_job(in_studios(rules_engine.standby_watch_tick), IntervalTrigger(minutes=1),
+                      id="standby_watch")
+    scheduler.add_job(in_studios(rules_engine.studio_messages_tick), IntervalTrigger(minutes=5),
+                      id="studio_messages")
     scheduler.add_job(in_studios(rules_engine.upstream_notifications_tick), IntervalTrigger(minutes=5),
                       id="upstream_notifications")
     # no-ops instantly unless a pre-class reminder is configured

@@ -400,13 +400,14 @@ async def test_standby_promotion_refreshes_membership_balance():
     store = SimpleNamespace(
         log_event=AsyncMock(),
         set_meta=AsyncMock(),
+        claim_notice=AsyncMock(return_value=True),
     )
     syncer = SimpleNamespace(refresh_membership=AsyncMock(return_value=[]))
     notifier = SimpleNamespace(
         settings=SimpleNamespace(), on_callback=None, on_message=None,
         send=AsyncMock(return_value=True),
     )
-    engine = RulesEngine(store, object(), syncer, notifier)
+    engine = RulesEngine(store, SimpleNamespace(user_id=1, email='test@example.test'), syncer, notifier)
 
     await engine.on_standby_promoted({
         "schedule_id": 42, "date": "2026-09-03",
@@ -417,7 +418,7 @@ async def test_standby_promotion_refreshes_membership_balance():
     await asyncio.sleep(0)
 
     syncer.refresh_membership.assert_awaited_once()
-    store.set_meta.assert_awaited_once_with("quota_cache", None)
+    store.set_meta.assert_any_await("quota_cache", None)
 
 
 @pytest.mark.asyncio

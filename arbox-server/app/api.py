@@ -784,7 +784,7 @@ async def _do_action(
                 schedule_id, status, "cancellation",
                 cancel_reason[0], cancel_reason[1],
                 booking_id=booking_id,
-                counts_entry=False if was_standby else late_cancel,
+                counts_entry=False if was_standby or session.get("entry_cost") == 0 else late_cancel,
                 deadline_at=deadline_at,
             )
             await s.store.expire_prompts(

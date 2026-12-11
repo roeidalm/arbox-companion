@@ -10,7 +10,7 @@ const members=[
  {id:2,plan:'כרטיסיית מובמנט',active:true,sessions_on_purchase:5,period:'card',quota:5,used:0,reserved:1,planned:1,available_after_planned:3,period_start:'2026-09-02',period_end:'2026-10-01',policy:{state:'ready',fingerprint:'card',source:'rejection',verified_at:1788864000,category_ids:[2],limits:[{period:'card',count:5}]}}
 ];
 const rows=[];for(let day=13;day<=19;day++)for(let j=0;j<6;j++)rows.push({schedule_id:day*100+j,date:`2026-09-${day}`,start_time:`${String(8+j*2).padStart(2,'0')}:00`,end_time:`${String(9+j*2).padStart(2,'0')}:15`,category_name:['HS, Mobility & Strength','Movement basics','Flex- Back\\Arches'][j%3],category_id:j%3+1,coach_name:['נועה ברומפמן','רוני גוזלי','ליאור מרפי'][j%3],registered:8,max_users:12,free:4,registration_open:true,booking_option:'insertScheduleUser',user_booked:null,user_in_standby:null});
-Object.assign(rows[0],{user_booked:100,booking_option:'cancelScheduleUser',membership_user_id:1});
+Object.assign(rows[0],{user_booked:100,booking_option:'cancelScheduleUser',membership_user_id:1,entry_cost:0});
 Object.assign(rows[7],{user_in_standby:101,booking_option:'cancelWaitList',membership_user_id:2});
 Object.assign(rows[14],{watched:true,registration_open:false,planning:{state:'ready',membership_user_id:2,reason:'מכוסה במנוי ובמכסה'}});
 Object.assign(rows[18],{watched:true,registration_open:false,planning:{state:'no_capacity',membership_user_id:1,reason:'המכסה של המנוי המתאים מלאה — ההרשמה מושהית'}});
@@ -20,7 +20,19 @@ const quota={used:2,reserved:3,planned_total:4,planned_scheduled:3,planned_autob
 const context={studio_id:8,name:'סטודיו בדיקה',timezone:'Asia/Jerusalem',last_sync:'2026-09-08T20:00:00+03:00'};
 const facets={coaches:['נועה ברומפמן','רוני גוזלי','ליאור מרפי'],categories:[{id:1,name:'HS, Mobility & Strength'},{id:2,name:'Movement basics'},{id:3,name:'Flex- Back\\Arches'}]};
 const fixture={health:{configured:true,authenticated:true,timezone:'Asia/Jerusalem',version:'dev',last_sync:new Date().toISOString()},studios:{selected_studio_id:8,studios:[{id:8,name:'סטודיו בדיקה',selected:true}]},summary:{memberships:members,quota,next_class:rows[0]},quota,me:{sessions:mine,memberships:members,membership:members[0]},schedule:{sessions:rows,last_sync:new Date().toISOString()},facets,watchlist:{watchlist:[{schedule_id:rows[14].schedule_id,membership_user_id:2},{schedule_id:rows[18].schedule_id,membership_user_id:1}]},'membership-policies':{memberships:members,categories:facets.categories},settings:{available_memberships:members,telegram:{},ha:{},journal:{},notify:{},timezone:'Asia/Jerusalem'},profile:{profile:{full_name:'בדיקת ממשק',studio:{name:'סטודיו בדיקה'}},memberships:members,membership:members[0],quota},messages:{messages:[],items:[]},history:{sessions:[],stats:{}},journal:{entries:[],catalogue:[],settings:{}},rules:{rules:[]},vacations:{active:[],history:[]}};
-const harness=`<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>body{margin:0}arbox-app-panel{display:block}</style><script type="module">import '/arbox_frontend/app-panel.js';const fixture=${JSON.stringify(fixture)},context=${JSON.stringify(context)};window.writes=[];window.fixture=fixture;const p=document.createElement('arbox-app-panel');window.panel=p;p.panel={config:{}};p.hass={connected:true,themes:{darkMode:true},callWS:async msg=>{if(msg.type==='arbox/panel/entries')return {entries:[{entry_id:'demo',title:'סטודיו בדיקה',can_write:true}]};if(msg.type==='arbox/panel/action'){window.writes.push(msg);return {data:{ok:true}};}const key=msg.resource==='membership_policies'?'membership-policies':msg.resource;return {data:fixture[key]||{},context,can_write:true};}};document.body.append(p);p._date='2026-09-13';</script>`;
+fixture.settings.discord = {enabled:false, kinds:[], routes:{}};
+fixture.community_shop = fixture['community/shop'] = {studio_id:8,
+ portal_url:'https://synthetic.web.arboxapp.com/membership?location=20',
+ product_portal_url:'https://synthetic.web.arboxapp.com/shop?location=20',
+ items:[{id:42,kind:'plan',name:'מנוי יחיד',price:100,recurring:true},
+ {id:43,kind:'plan',name:'מנוי זוגי',price:180,recurring:true},
+ {id:44,kind:'trial',name:'שיעור ניסיון לזוג',price:0,requires_class_selection:true}]};
+fixture.community_shop_detail = fixture['community/shop/42'] = {studio_id:8,
+ item:{id:42,name:'מנוי יחיד',limitations:[{header:'Frequency Limitations',values:['Up to 4 sessions per month']}]}};
+fixture.community_notifications = fixture['community/notifications'] = {studio_id:8,
+ notifications:[{id:'1',title:'בקשת חברות',message:'בקשה חדשה לדוגמה',has_read:false},
+ {id:'2',title:'הודעה מהסטודיו',message:'עדכון לדוגמה',has_read:true}]};
+const harness=`<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>body{margin:0}arbox-app-panel{display:block}</style><script type="module">import '/arbox_frontend/app-panel.js';const fixture=${JSON.stringify(fixture)},context=${JSON.stringify(context)};window.writes=[];window.fixture=fixture;const p=document.createElement('arbox-app-panel');window.panel=p;p.panel={config:{}};p.hass={connected:true,themes:{darkMode:true},callWS:async msg=>{if(msg.type==='arbox/panel/entries')return {entries:[{entry_id:'demo',title:'סטודיו בדיקה',can_write:true}]};if(msg.type==='arbox/panel/action'){window.writes.push(msg);if(msg.action==='planning_membership_options')return {data:{category_name:'Movement',memberships:fixture.summary.memberships,options:fixture.summary.memberships.map((m,i)=>({id:m.id,name:m.plan,available:true,selected:i===0,token:'choice-'+m.id}))}};return {data:{ok:true}};}const key=msg.resource==='membership_policies'?'membership-policies':msg.resource;return {data:fixture[key]||{},context,can_write:true};}};document.body.append(p);p._date='2026-09-13';</script>`;
 const mutations=[];
 const server=http.createServer((req,res)=>{
  const url=new URL(req.url,'http://local'),name=url.pathname;
@@ -35,12 +47,13 @@ const server=http.createServer((req,res)=>{
  const page=await browser.newPage();const errors=[];page.on('pageerror',e=>{errors.push(e.message);console.error('PAGE',e.message);});page.on('console',m=>{if(m.type()==='error')console.error('CONSOLE',m.text());});
  await page.route('**/*',route=>route.request().url().startsWith(origin)?route.continue():route.abort());
  await page.addInitScript(()=>{localStorage.setItem('arbox_api_key','synthetic-only');localStorage.setItem('arbox_theme','dark');});
- await page.clock.install({time:new Date('2026-09-08T17:00:00Z')});
+ await page.clock.install({time:new Date('2026-09-13T04:00:00Z')});
  for(const [mode,url] of [['web','/mine'],['ha','/ha-test#mine']]){
   for(const width of [1440,390,320]){
    await page.setViewportSize({width,height:900});await page.goto(origin+url);await page.reload();await page.locator('.mu-bar').first().waitFor({timeout:8000}).catch(async e=>{console.error(await page.locator('body').innerText());throw e;});
    const welcome=page.getByRole('button',{name:'הבנתי',exact:true}); if(await welcome.isVisible()) await welcome.click();
    assert.equal(await page.locator('.mu-quota-row').count(),2);
+   assert.ok(await page.getByText('שיעור בודד · ללא ניקוב',{exact:true}).count()>0);
    const bars=await page.locator('.mu-bar').evaluateAll(ns=>ns.map(n=>({width:n.getBoundingClientRect().width,parts:[...n.children].reduce((v,x)=>v+x.getBoundingClientRect().width,0)})));
    assert.ok(bars.every(b=>Math.abs(b.width-b.parts)<2),'quota bar must fill entire track');
    const overflow=await page.evaluate(()=>{const p=document.querySelector('arbox-app-panel');const el=p?.shadowRoot.querySelector('.app')||document.documentElement;return el.scrollWidth-el.clientWidth;});if(overflow>=3) console.log('OVERFLOW',mode,width,await page.evaluate(()=>[...document.querySelectorAll('*')].filter(n=>n.getBoundingClientRect().right>innerWidth+1||n.getBoundingClientRect().left< -1).map(n=>({tag:n.tagName,cls:n.className,width:n.getBoundingClientRect().width,text:n.innerText?.slice(0,70)})).slice(0,15)));assert.ok(overflow<3,`${mode} ${width} overflows by ${overflow}`);
@@ -59,25 +72,66 @@ const server=http.createServer((req,res)=>{
    if(mode==='ha'){await page.evaluate(()=>{fixture.summary.quota.extraPoll=1;return panel.load();});assert.equal(await checkbox.isChecked(),false,'poll preserves draft');}
    const studioOverflow=await page.evaluate(()=>{const el=document.querySelector('arbox-app-panel')?.shadowRoot.querySelector('.app')||document.documentElement;return el.scrollWidth-el.clientWidth;});assert.ok(studioOverflow<3,`${mode} Studio ${width} overflows by ${studioOverflow}`);
    await page.screenshot({path:path.join(out,`${mode}-studio-${width}.png`)});
+   if(width<=390){
+    await page.getByRole('button',{name:'חנות ומנויים',exact:true}).click();
+    const shop=page.getByRole('dialog',{name:'החנות של הסטודיו',exact:true});
+    await shop.getByText('מנוי זוגי',{exact:true}).waitFor();
+    assert.equal(await shop.getByRole('link').count(),2);
+    assert.equal(await shop.locator('details[open]').count(),0);
+    await shop.getByRole('button',{name:'פרטים מלאים מהסטודיו',exact:true}).first().click();
+    await shop.getByText('Up to 4 sessions per month',{exact:true}).waitFor();
+    assert.ok(await shop.evaluate(el=>el.scrollWidth-el.clientWidth)<3);
+    await page.screenshot({path:path.join(out,`${mode}-shop-${width}.png`)});
+    await shop.getByRole('button',{name:'סגירה',exact:true}).click();
+    await page.getByRole('button',{name:'מרכז התראות',exact:true}).click();
+    const inbox=page.getByRole('dialog',{name:'מרכז ההתראות של Arbox',exact:true});
+    await inbox.getByText('בקשה חדשה לדוגמה',{exact:true}).waitFor();
+    assert.equal(await inbox.getByText('טרם נקראה',{exact:true}).count(),1);
+    assert.equal(await inbox.getByText('נקראה',{exact:true}).count(),1);
+    await inbox.getByRole('button',{name:'סגירה',exact:true}).click();
+   }
   }
   if(mode==='ha'){
    await page.goto(origin+'/ha-test#mine');await page.locator('.mine-card').first().waitFor();
    const scheduled=page.locator('.mine-card').filter({hasText:'בדיקה כאן'});await scheduled.getByRole('button',{name:'בדיקה כאן',exact:true}).click();
-   const select=scheduled.getByRole('combobox',{name:'באיזה מנוי להשתמש?'});assert.equal(await select.inputValue(),'1');await select.selectOption('2');
-   await scheduled.getByRole('button',{name:'עדכון המנוי לאימון'}).click();
-   assert.deepEqual(await page.evaluate(()=>writes.map(w=>[w.action,w.data.membership_user_id,w.studio_id])),[['watch_membership',2,8]]);
+   const choice=scheduled.locator('.membership-choice');
+   await choice.getByRole('radio',{name:/כרטיסיית מובמנט/}).check();
+   await choice.getByRole('button',{name:'שמירת המנוי לאימון',exact:true}).click();
+   const actualWrites=await page.evaluate(()=>writes);
+   assert.deepEqual(actualWrites.map(w=>[w.action,w.studio_id]),[['planning_membership_options',8],['planning_membership_assign',8]]);
+   assert.equal(actualWrites[1].data.token,'choice-2');
    await page.goto(origin+'/ha-test#schedule');await page.getByRole('button',{name:'שבוע',exact:true}).click();
    await page.waitForFunction(()=>panel._view==='week');await page.locator('.pc-week').waitFor();assert.equal(await page.locator('.pc-week .session-card').count(),42);
    assert.equal(await page.locator('.pc-week .pc-automatic').count()>0,true);
    const filters=page.locator('.filter-picker').filter({has:page.locator('summary').filter({hasText:'מאמן/ת'})});
-   await filters.locator('summary').click();await filters.getByRole('checkbox',{name:'נועה ברומפמן',exact:true}).check();await filters.getByRole('checkbox',{name:'רוני גוזלי',exact:true}).check();
+   await filters.locator('summary').click();await filters.getByRole('button',{name:/נועה ברומפמן/}).click();await filters.getByRole('button',{name:/רוני גוזלי/}).click();
    assert.equal(await page.locator('.pc-week .session-card').count(),28);
-   await filters.getByRole('button',{name:'הכול',exact:true}).click();await filters.locator('summary').click();
+   await filters.getByRole('button',{name:'הכל',exact:true}).click();await filters.locator('summary').click();
   }else{
    await page.goto(origin+'/schedule?mode=week&d=2026-09-13');await page.locator('.session').first().waitFor();assert.equal(await page.locator('.session').count(),42);
    assert.equal(await page.locator('.session.schedule-autobook').count(),1);
-   const filters=page.locator('#coachChips .filter-picker');await filters.locator('summary').click();await filters.getByRole('checkbox',{name:'נועה ברומפמן',exact:true}).check();await filters.getByRole('checkbox',{name:'רוני גוזלי',exact:true}).check();assert.equal(await page.locator('.session').count(),28);
-   await filters.getByRole('button',{name:'הכול',exact:true}).click();await filters.locator('summary').click();
+   const filters=page.locator('#coachChips .filter-picker');await filters.locator('summary').click();await filters.getByRole('button',{name:/נועה ברומפמן/}).click();await filters.getByRole('button',{name:/רוני גוזלי/}).click();assert.equal(await page.locator('.session').count(),28);
+   await filters.getByRole('button',{name:'הכל',exact:true}).click();await filters.locator('summary').click();
+  }
+  for (const width of [390, 320]) {
+    await page.setViewportSize({width, height:900});
+    await page.evaluate(mode => {
+      window.nativeChoice = null;
+      globalThis.ArboxNative.chooseRegistration({document,
+        mount: mode === 'ha' ? panel.shadowRoot : document.body,
+        session:{schedule_id:1301, category_name:'Movement'}, studio:8, getStudio:()=>8,
+        membershipLabel:'ניסיון · כניסה אחת', request:async()=>({studio_id:8,schedule_id:1301,
+          options:[{kind:'single_class',name:'שלם על Movement',price:0,available:true,
+            reason:'ללא ניקוב מהמנוי',token:'synthetic-token-only-1234567890'}]})
+      }).then(choice => {window.nativeChoice = choice;});
+    }, mode);
+    const chooser = page.locator('dialog.native-dialog'); await chooser.waitFor();
+    await chooser.getByText('שלם על Movement', {exact:true}).click();
+    assert.ok(await chooser.evaluate(el => el.scrollWidth-el.clientWidth) < 3);
+    await page.screenshot({path:path.join(out,`${mode}-free-class-${width}.png`)});
+    await chooser.getByRole('button',{name:'המשך',exact:true}).click();
+    await page.waitForFunction(()=>window.nativeChoice !== null);
+    assert.equal(await page.evaluate(()=>nativeChoice.kind),'single_class');
   }
   for(const view of ['יום','שבוע','חודש']) {
     await page.getByRole('button',{name:view,exact:true}).click();
@@ -88,6 +142,6 @@ const server=http.createServer((req,res)=>{
   await page.setViewportSize({width:1440,height:900});await page.screenshot({path:path.join(out,`${mode}-schedule-wide.png`)});
  }
  assert.deepEqual(errors,[]);assert.deepEqual(mutations,[]);
- console.log('PASS: web + HA component at 1440/390/320px, dark/light; full quota tracks, inline Studio editing, preserved draft, all 42 classes, correct scoped membership action; no real API calls.');
+ console.log('PASS: web + HA component at 1440/390/320px, dark/light; quota tracks, Studio editing, free-class chooser and receipt label, studio catalog/details, inbox read state and scoped membership action; no real API calls.');
  await browser.close();server.close();
 })().catch(e=>{console.error(e);process.exit(1)});

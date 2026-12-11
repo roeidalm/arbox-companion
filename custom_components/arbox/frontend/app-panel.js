@@ -8,6 +8,7 @@ import {calendarLinks} from './session-calendar.js?v=1';
 import {filterPicker, workoutSummary} from './filter-picker.js?v=2';
 import './attendees.js?v=4';
 import './cancel-confirmation.js?v=1';
+import './native-features.js?v=1';
 
 const TABS = [
   ["overview", "◈", "סקירה"],
@@ -77,7 +78,7 @@ const hasFeedback = (row) =>
 export function sessionStatus(s) {
   if (s.status)
     return [STATUS[s.status] || s.status, hasFeedback(s) ? "reviewed" : ""];
-  if (s.user_booked != null) return ["✓ מוזמן", "booked"];
+  if (s.user_booked != null) return ["✓ מוזמן" + (s.entry_cost === 0 ? ' · ללא ניקוב' : ''), "booked"];
   if (s.user_in_standby != null) return ["בהמתנה", "waiting"];
   if (s.planning && s.planning.state !== 'ready') return ["⚠ דורש בדיקה", "warning"];
   if (s.watched) return ["⏳ מתוזמן", "planned"];
@@ -121,6 +122,7 @@ export class ArboxAppPanel extends HTMLElement {
     if (this._menu) this._menu.hass = value;
     if (this._built && value.connected === false) {
       this._attendees?.close();
+      this._nativeFeatures?.close();
       this.connectionError(
         "החיבור ל־Home Assistant נותק. הנתונים המוצגים הם מהטעינה האחרונה.",
       );
@@ -146,6 +148,7 @@ export class ArboxAppPanel extends HTMLElement {
     this.start();
   }
   disconnectedCallback() {
+    this._nativeFeatures?.close();
     this._attendees?.destroy();
     clearInterval(this._timer);
     window.removeEventListener("hashchange", this._onLocation);
@@ -208,6 +211,7 @@ export class ArboxAppPanel extends HTMLElement {
         (e) => e.entry_id === this._entrySelect.value,
       );
       this._attendees?.close();
+      this._nativeFeatures?.close();
       this._data = {};
       this._contexts = {};
       this._currentContext = null;
@@ -260,8 +264,10 @@ export class ArboxAppPanel extends HTMLElement {
     membershipCSS.href = new URL('./membership-ui.css?v=4', import.meta.url).href;
     const attendeesCSS = node('link'); attendeesCSS.rel = 'stylesheet';
     attendeesCSS.href = new URL('./attendees.css?v=2', import.meta.url).href;
+    const nativeCSS = node('link'); nativeCSS.rel = 'stylesheet';
+    nativeCSS.href = new URL('./native-features.css?v=1', import.meta.url).href;
     this._attendees?.destroy();
-    this.shadowRoot.replaceChildren(css, membershipCSS, attendeesCSS, this._shell);
+    this.shadowRoot.replaceChildren(css, membershipCSS, attendeesCSS, nativeCSS, this._shell);
     this._attendees = globalThis.Attendees.create({document, mount: this.shadowRoot,
       getStudio: () => this.context().studio_id,
       request: (id, studio) => this.readAttendees(id, studio),
@@ -298,6 +304,7 @@ export class ArboxAppPanel extends HTMLElement {
     this._tab = parts[0] === "studio" || TABS.some((t) => t[0] === parts[0]) ? parts[0] : "overview";
     if (previousTab !== this._tab) {
       this._attendees?.close();
+      this._nativeFeatures?.close();
       this._filtersByTab ||= {};
       this._filtersByTab[previousTab] = this._filters;
       this._filters = this._filtersByTab[this._tab] || {};
@@ -409,6 +416,7 @@ export class ArboxAppPanel extends HTMLElement {
       const nextContext = results[0][1].context || {};
       if (this._currentContext?.studio_id !== nextContext.studio_id) {
         this._attendees?.close();
+        this._nativeFeatures?.close();
         this._data = {};
         this._contexts = {};
         this._journalState = null;
@@ -438,6 +446,7 @@ export class ArboxAppPanel extends HTMLElement {
       if (generation === this._generation) {
         if (e.code === "forbidden") {
           this._attendees?.close();
+          this._nativeFeatures?.close();
           this._data = {};
           this._contexts = {};
           this._currentContext = null;
@@ -672,7 +681,7 @@ export class ArboxAppPanel extends HTMLElement {
     const planning = s.planning || this._data.summary?.quota?.plan_states?.[String(s.schedule_id)];
     const mid = planning?.membership_user_id ?? s.membership_user_id;
     const member = this._data.summary?.memberships?.find(m => m.id === mid);
-    if (member) card.append(node('small', member.plan, 'mine-member muted'));
+    if (s.entry_cost === 0 || member) card.append(node('small', s.entry_cost === 0 ? 'שיעור בודד · ללא ניקוב' : member.plan, 'mine-member muted'));
     if (planning && planning.state !== 'ready') card.append(node('p', planning.reason, 'mine-reason warning'));
     const actions = node('div', null, 'mine-actions');
     actions.append(this.attendeesButton(s));
@@ -712,6 +721,12 @@ export class ArboxAppPanel extends HTMLElement {
     this._renderSignature = null;
   }
   render_studio() {
+    this._nativeFeatures?.close();
+    const nativeHost = node('section'); this._content.append(nativeHost);
+    this._nativeFeatures = globalThis.ArboxNative.mount({document, host: nativeHost, mount: this.shadowRoot,
+      getStudio: () => this.context().studio_id, canWrite: () => this.canWrite(),
+      request: (path, studio, options) => this.nativeRequest(path, studio, options),
+      confirm: message => globalThis.confirm(message), toast: message => this.toast(message)});
     this._content.append(node('p', 'פתחו מנוי כדי לראות ולערוך את סוגי השיעורים והמכסה שלו.', 'muted'));
     if (this.canWrite()) this._content.append(this.actionButton('רענון מנויים', 'membership_refresh', {}, {...this.context()}));
     for (const configured of this._data.membership_policies?.memberships || []) {
@@ -1127,6 +1142,44 @@ export class ArboxAppPanel extends HTMLElement {
     } catch (error) { this.toast(error.message); }
     finally { this._cancelPreparing = false; }
   }
+  async nativeRequest(path, studio, options = {}) {
+    const entry = this._entry.entry_id;
+    if (studio !== this.context().studio_id) throw Error('הסטודיו השתנה. פתחו את החלון מחדש');
+    const url = new URL(path, 'http://arbox.invalid');
+    if (options.method === 'POST') {
+      const friend = url.pathname.match(/^\/api\/community\/friends\/(\d+)$/);
+      if (!friend) throw Error('פעולה לא נתמכת');
+      return this.act('friend_action', {user_id: Number(friend[1]), ...JSON.parse(options.body)}, this.context(), {close: false});
+    }
+    const registration = url.pathname.match(/^\/api\/schedule\/(\d+)\/registration-options$/);
+    const community = url.pathname.match(/^\/api\/community\/(friends|notifications|shop)$/);
+    const product = url.pathname.match(/^\/api\/community\/shop\/(\d+)$/);
+    if (!registration && !community && !product) throw Error('בקשה לא נתמכת');
+    const result = await this.read(registration ? 'registration_options' : product ? 'community_shop_detail' : 'community_' + community[1], {
+      studio_id: studio, ...(registration ? {schedule_id: Number(registration[1])} : {}),
+      ...(product ? {product_id: Number(product[1])} : {}),
+      ...(url.searchParams.has('query') ? {query: url.searchParams.get('query')} : {}),
+    });
+    if (entry !== this._entry.entry_id || studio !== this.context().studio_id || result.context?.studio_id !== studio)
+      throw Error('החיבור השתנה. פתחו את החלון מחדש');
+    return result.data;
+  }
+  async registerSession(s, payload, context) {
+    if (!this.canWrite() || this._registrationPreparing || this._writing) return;
+    this._registrationPreparing = true;
+    const entry = this._entry.entry_id;
+    try {
+      const choice = await globalThis.ArboxNative.chooseRegistration({document, mount: this.shadowRoot,
+        session: s, studio: context.studio_id, getStudio: () => this.context().studio_id,
+        request: (path, studio) => this.nativeRequest(path, studio)});
+      if (!choice || entry !== this._entry.entry_id || context.studio_id !== this.context().studio_id) return;
+      const free = choice.kind === 'single_class';
+      this.confirm(`${s.category_name || 'שיעור'} · ${fmtDate(s.date)} ${s.start_time}\n` +
+        (free ? 'הרשמה ב־0 ₪ ללא ניקוב מהמנוי?' : 'להירשם באמצעות המנוי שנבחר?'),
+        () => this.act(free ? 'single_class' : 'book', free ? {schedule_id: s.schedule_id, token: choice.token} : payload(), context));
+    } catch (error) { this.toast(error.message); }
+    finally { this._registrationPreparing = false; }
+  }
   actionButton(label, action, data, context) {
     const b = button(
       label,
@@ -1406,7 +1459,7 @@ export class ArboxAppPanel extends HTMLElement {
       if (!s.blocked) {
         if (s.registration_open && s.booking_option === "insertScheduleUser")
           body.append(
-            this.actionButton("הרשמה לאימון", "book", payload, context),
+            button("הרשמה לאימון", () => this.registerSession(s, payload, context), "primary"),
           );
         else if (s.registration_open && s.booking_option === "insertStandby")
           body.append(

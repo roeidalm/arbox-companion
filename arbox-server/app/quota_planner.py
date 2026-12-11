@@ -31,10 +31,11 @@ def plan_quota(members: list[dict], commitments: list[dict], plans: list[dict],
     uncertain = uncertain or {}
     by_id = {m["id"]: m for m in members}
     ledger = {m["id"]: [] for m in members}
-    unmatched = [r for r in commitments if r.get("membership_user_id") not in by_id]
+    unmatched = [r for r in commitments if r.get("entry_cost") != 0
+                 and r.get("membership_user_id") not in by_id]
     for row in commitments:
         mid = row.get("membership_user_id")
-        if mid in ledger:
+        if mid in ledger and row.get("entry_cost") != 0:
             ledger[mid].append(row)
 
     def remaining(member, session):
@@ -178,6 +179,7 @@ def plan_quota(members: list[dict], commitments: list[dict], plans: list[dict],
         "month": month, "quota": sum(d["quota"] or 0 for d in details), "quota_source": "memberships",
         "mixed_periods": len({d["period"] for d in details}) > 1,
         "used": sum(r["commitment"] == "used" for r in actual),
+        "without_entry": sum(r.get("entry_cost") == 0 for r in actual),
         "reserved": sum(r["commitment"] == "reserved" for r in actual),
         "pending_standby": sum(r["commitment"] == "standby" for r in actual),
         "planned": sum(str(p["schedule_id"]) in allocations for p in displayed),

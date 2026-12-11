@@ -2731,6 +2731,10 @@ class RulesEngine:
             await self.store.set_meta("seen_box_messages", seen[-100:])
             _LOGGER.info("Studio messages: %d new announced", len(new))
 
+    async def upstream_notifications_tick(self) -> None:
+        from .native_features import forward_notifications
+        await forward_notifications(self)
+
     # ------------------------------------------------------ standby events
 
     async def on_standby_promoted(self, session: dict) -> None:

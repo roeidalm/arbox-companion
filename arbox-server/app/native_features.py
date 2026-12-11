@@ -1,0 +1,416 @@
+"""Member workflows recovered from Moveom 7.2.0's shipped Hermes bytecode.
+
+Only the zero-price payForSlot branch writes bookings. Paid checkout remains
+with the studio: payLater is not a safe replacement for a payment gateway.
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import re
+import secrets
+import time
+from decimal import Decimal, InvalidOperation
+from typing import Literal
+from urllib.parse import urlencode
+
+from fastapi import APIRouter, Header, HTTPException, Query, Request
+from pydantic import BaseModel, Field
+
+from .arbox_client import ArboxError
+from .attendees import avatar_url
+from .studio_context import StudioContextRoute
+
+router = APIRouter(prefix="/api", route_class=StudioContextRoute)
+OFFER_SECONDS = 180
+
+
+def text(value, default=""):
+    return value[:5000] if isinstance(value, str) else default
+
+
+def zero_price(value) -> bool:
+    if isinstance(value, bool) or not isinstance(value, (str, int, float)):
+        return False
+    try:
+        number = Decimal(str(value))
+        return number.is_finite() and number == 0
+    except InvalidOperation:
+        return False
+
+
+def identity(row: dict, *, raw=False):
+    return [row.get("id" if raw else "schedule_id"), row.get("date"),
+            str(row.get("time" if raw else "start_time") or "")[:5], str(row.get("end_time") or "")[:5],
+            (row.get("box_categories") or {}).get("id") if raw else row.get("category_id"),
+            (row.get("coach") or {}).get("id") if raw else row.get("coach_id")]
+
+
+def offer_product(raw: dict, location_id: int) -> dict | None:
+    """Follow getPayForSlotMembershipType: exact location, first service only.
+
+    Multiple matching products are ambiguous; leave the decision to Moveom.
+    Never infer an offer from the category's price, its name or available seats.
+    """
+    if raw.get("booking_option") != "insertScheduleUser":
+        return None
+    products = (raw.get("box_categories") or {}).get("membership_types")
+    if not isinstance(products, list):
+        return None
+    matches = [p for p in products if isinstance(p, dict)
+               and type(p.get("location_box_fk")) is int and p["location_box_fk"] == location_id]
+    if len(matches) != 1:
+        return None
+    product = matches[0]
+    if (type(product.get("id")) is not int or product["id"] <= 0
+            or product.get("type") != "service"):
+        return None
+    return product
+
+
+def product_digest(product):
+    return hashlib.sha256(json.dumps(product, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
+
+
+async def fresh_class(s, local):
+    await s.syncer.ensure_identity()
+    rows = await s.client.schedule_between(s.syncer.box_id, s.syncer.location_id,
+                                          local["date"], local["date"])
+    raw = next((r for r in rows if r.get("id") == local["schedule_id"]), None)
+    if (not raw or raw.get("box_fk") != s.syncer.box_id
+            or raw.get("locations_box_fk") != s.syncer.location_id
+            or identity(raw, raw=True) != identity(local)):
+        raise HTTPException(409, "פרטי השיעור או הסטודיו השתנו. רעננו את התצוגה")
+    return raw
+
+
+def state_for(request, key):
+    from .api import require_key
+    require_key(request, key)
+    return request.app.state
+
+
+@router.get("/schedule/{schedule_id}/registration-options")
+async def registration_options(schedule_id: int, request: Request,
+                               x_api_key: str | None = Header(None)):
+    s = state_for(request, x_api_key)
+    local = await s.store.get_session(schedule_id)
+    if not local:
+        raise HTTPException(404, "השיעור לא נמצא")
+    try:
+        raw = await fresh_class(s, local)
+    except ArboxError:
+        raise HTTPException(502, "לא ניתן לבדוק אפשרויות הרשמה מול Arbox")
+    product = offer_product(raw, s.syncer.location_id)
+    options = []
+    if product:
+        free = zero_price(product.get("price"))
+        item = {"name": text(product.get("name") or product.get("membership_name"), "הרשמה לשיעור בודד"),
+                "price": product.get("price"), "kind": "single_class", "available": free,
+                "reason": "ללא ניקוב מהמנוי" if free else "רכישה בתשלום מתבצעת באפליקציית הסטודיו"}
+        if free:
+            token = secrets.token_urlsafe(24)
+            await s.store.add_prompt(token, schedule_id, "single_class_offer", payload=json.dumps({
+                "studio": s.syncer.box_id, "account": s.rules_engine.membership_policy.key(0),
+                "identity": identity(local), "product": product_digest(product), "at": time.time(),
+            }))
+            item["token"] = token
+        options.append(item)
+    return {"studio_id": s.syncer.box_id, "schedule_id": schedule_id, "options": options}
+
+
+class SingleClassBody(BaseModel):
+    token: str = Field(min_length=20, max_length=100)
+
+
+@router.post("/schedule/{schedule_id}/single-class")
+async def single_class(schedule_id: int, body: SingleClassBody, request: Request,
+                       x_api_key: str | None = Header(None)):
+    s = state_for(request, x_api_key)
+    # StudioContextRoute already serializes this with sync and other bookings.
+    prompt = await s.store.peek_prompt(body.token)
+    try:
+        offer = json.loads(prompt["payload"]) if prompt else {}
+    except (ValueError, TypeError):
+        offer = {}
+    local = await s.store.get_session(schedule_id)
+    if (not prompt or prompt["action"] != "single_class_offer" or prompt["answered_at"]
+            or prompt["schedule_id"] != schedule_id or not local
+            or offer.get("studio") != s.syncer.box_id
+            or offer.get("account") != s.rules_engine.membership_policy.key(0)
+            or offer.get("identity") != identity(local)
+            or not 0 <= time.time() - offer.get("at", 0) <= OFFER_SECONDS):
+        raise HTTPException(409, "אפשרות ההרשמה השתנתה או פגה. פתחו אותה מחדש")
+    pending_key = s.rules_engine.membership_policy.key(0) + ":uncertain"
+    pending = await s.store.get_meta(pending_key) or {}
+    if str(schedule_id) in pending:
+        raise HTTPException(409, "תוצאת הרשמה קודמת עדיין בבירור. לא נשלחה הרשמה נוספת")
+    outcome = await s.store.get_training_outcome(schedule_id)
+    if outcome and outcome["status"] in ("cancelled_studio", "cancelled_unknown"):
+        raise HTTPException(409, "נדרש בירור לגבי ביטול קודם לפני הרשמה חדשה")
+    try:
+        raw = await fresh_class(s, local)
+        product = offer_product(raw, s.syncer.location_id)
+        if (raw.get("user_booked") is not None or raw.get("user_in_standby") is not None
+                or not product or not zero_price(product.get("price"))
+                or product_digest(product) != offer.get("product")):
+            raise HTTPException(409, "ההרשמה או המחיר השתנו. לא בוצעה רכישה")
+        if not await s.store.take_prompt(body.token):
+            raise HTTPException(409, "אפשרות ההרשמה כבר נוצלה")
+        pending[str(schedule_id)] = {"membership_user_id": None, "action": "book",
+                                    "at": time.strftime("%Y-%m-%dT%H:%M:%S"), "session": local}
+        await s.store.set_meta(pending_key, pending)
+        updated = await s.client.book_single_class(schedule_id, product, s.syncer.box_id)
+    except ArboxError as err:
+        if not err.transient:
+            pending.pop(str(schedule_id), None)
+            await s.store.set_meta(pending_key, pending)
+        raise HTTPException(502, "ההרשמה לא אושרה. בדקו את מצבה לפני ניסיון נוסף")
+    if (not isinstance(updated, dict) or updated.get("id") != schedule_id
+            or type(updated.get("user_booked")) is not int or updated["user_booked"] <= 0):
+        raise HTTPException(409, "תוצאת ההרשמה אינה ידועה. לא יבוצע ניסיון נוסף אוטומטי")
+    updated["_confirmed_entry_cost"] = 0
+    await s.store.upsert_sessions([updated])
+    await s.store.record_booking_success(schedule_id, "book", "single_class")
+    pending.pop(str(schedule_id), None)
+    await s.store.set_meta(pending_key, pending)
+    await s.store.set_meta("quota_cache", None)
+    await s.store.log_event("info", "booking", "הרשמה לשיעור בודד ב־0 ₪", "ללא ניקוב מהמנוי", schedule_id)
+    fresh = await s.store.get_session(schedule_id)
+    if fresh:
+        fresh.pop("raw_json", None)
+    return {"ok": True, "studio_id": s.syncer.box_id, "schedule_id": schedule_id,
+            "entry_cost": 0, "price": 0, "session": fresh,
+            "calendar_url": f"/api/calendar/event/{schedule_id}.ics",
+            "google_url": f"/api/calendar/event/{schedule_id}/google"}
+
+
+def flag(value):
+    return bool(value) if type(value) in (int, bool) and value in (0, 1) else None
+
+
+def friend(row, *, existing=False, current_user_id=None):
+    connection = row.get("friend_connection", row)
+    if not isinstance(connection, dict):
+        return None
+    user = connection.get("user", connection.get("friend_user", row))
+    if not isinstance(user, dict) or type(user.get("id")) is not int or user["id"] <= 0:
+        return None
+    relation = row.get("our_relation", user.get("our_relation"))
+    status, mine = None, False
+    if isinstance(relation, dict):
+        status, mine = relation.get("status"), flag(relation.get("my_request"))
+        if status == 0 and mine is None:
+            status = None
+    elif existing:
+        status = connection.get("status")
+        if status == 0:
+            sender, recipient = connection.get("users_id"), connection.get("friend_users_id")
+            if type(current_user_id) is int and current_user_id in (sender, recipient):
+                mine = sender == current_user_id
+            else:
+                status = None  # A pending relation without its direction has no safe action.
+    actions = (["removeFriend"] if status == 1 else
+               ["abortFriendRequest"] if status == 0 and mine else
+               ["approveFriend"] if status == 0 else ["addFriend"] if relation is None and not existing else [])
+    return {"id": user["id"], "name": text(user.get("full_name"), "מתאמן/ת"),
+            "image_url": avatar_url(user.get("image")), "actions": actions,
+            "status": "friends" if status == 1 else "sent" if status == 0 and mine else
+                      "received" if status == 0 else "none"}
+
+
+@router.get("/community/friends")
+async def friends(request: Request, query: str = Query("", max_length=100),
+                  x_api_key: str | None = Header(None)):
+    s = state_for(request, x_api_key)
+    query = query.strip()
+    if query and len(query) < 2:
+        raise HTTPException(422, "הקלידו לפחות שני תווים")
+    try:
+        rows = (await s.client.search_friends(query) if query else
+                (await s.client.profile()).get("friend_connection", []))
+        if not isinstance(rows, list):
+            raise ArboxError("Unexpected friend list")
+    except ArboxError:
+        raise HTTPException(502, "רשימת החברים אינה זמינה כרגע")
+    return {"studio_id": s.syncer.box_id, "friends": [item for row in rows
+            if isinstance(row, dict) and (item := friend(row, existing=not query, current_user_id=s.client.user_id))]}
+
+
+class FriendBody(BaseModel):
+    action: Literal["addFriend", "approveFriend", "abortFriendRequest", "removeFriend"]
+
+
+@router.post("/community/friends/{user_id}")
+async def change_friend(user_id: int, body: FriendBody, request: Request,
+                        x_api_key: str | None = Header(None)):
+    s = state_for(request, x_api_key)
+    if user_id <= 0 or user_id == s.client.user_id:
+        raise HTTPException(422, "יש לבחור חבר אחר")
+    try:
+        result = await s.client.friend_action(user_id, body.action)
+    except ArboxError:
+        raise HTTPException(502, "הפעולה לא אושרה. רעננו את הרשימה לפני ניסיון נוסף")
+    if not isinstance(result, dict) or result.get("error") or result.get("data") is None:
+        raise HTTPException(502, "Arbox לא אישר את הפעולה")
+    return {"ok": True, "studio_id": s.syncer.box_id}
+
+
+NOTIFICATION_LABELS = {"boxMessage": "הודעה מהסטודיו", "friendRequest": "בקשת חברות",
+                       "friendRequestAccepted": "בקשת החברות אושרה",
+                       "standbyEntranceApproval": "נדרש אישור כניסה מרשימת המתנה"}
+
+
+def notifications(data):
+    result = []
+    for kind, values in data.items():
+        if not isinstance(values, (dict, list)):
+            continue
+        for row in values if isinstance(values, list) else [values]:
+            if not isinstance(row, dict) or type(row.get("id")) not in (int, str):
+                continue
+            if flag(row.get("removed")) is True or row.get("deleted_at") or row.get("feeds_deleted_at"):
+                continue
+            action = row.get("action") or kind
+            if not isinstance(action, str):
+                continue
+            result.append({"id": str(row["id"]), "kind": action,
+                           "title": NOTIFICATION_LABELS.get(action, "עדכון מ־Arbox"),
+                           "message": text(row.get("message") or row.get("subject")),
+                           "created_at": text(row.get("created_at")) or None,
+                           "has_read": flag(row.get("has_read"))})
+    return result
+
+
+@router.get("/community/notifications")
+async def notification_inbox(request: Request, x_api_key: str | None = Header(None)):
+    s = state_for(request, x_api_key)
+    try:
+        rows = notifications(await s.client.notification_center())
+    except ArboxError:
+        raise HTTPException(502, "מרכז ההתראות אינו זמין כרגע")
+    return {"studio_id": s.syncer.box_id, "notifications": rows, "native_push": False}
+
+
+async def forward_notifications(engine):
+    """Opt-in five-minute inbox bridge; leave the phone's Expo token untouched.
+
+    The first read seeds silently. Claim before delivery to avoid a crash or
+    uncertain transport result sending the same personal update repeatedly.
+    """
+    if not engine.settings.upstream_notifications_enabled:
+        return
+    account = f"{engine.client.user_id}:{engine.client.email}:{engine.client.whitelabel}"
+    key = "arbox_inbox_seen:" + hashlib.sha256(account.encode()).hexdigest()[:24]
+    try:
+        rows = notifications(await engine.client.notification_center())
+    except ArboxError:
+        await engine.store.log_event("warn", "studio", "מרכז התראות Arbox אינו זמין", "ננסה לקרוא שוב במחזור הבא")
+        return
+    # boxMessage has its own durable archive and delivery path already.
+    rows = [row for row in rows if row["kind"] != "boxMessage"]
+    ids = [f"{row['kind']}:{row['id']}" for row in rows]
+    seen = await engine.store.get_meta(key)
+    if seen is None:
+        await engine.store.set_meta(key, list(dict.fromkeys(ids)))
+        return
+    for row, identifier in zip(rows, ids):
+        if identifier in seen:
+            continue
+        seen = [*seen, identifier]
+        await engine.store.set_meta(key, seen)
+        delivered = await engine.notifier.send("🔔 " + row["title"] +
+            ("\n" + row["message"] if row["message"] else ""), kind="studio")
+        if not delivered:
+            await engine.store.log_event("warn", "studio", "לא אושרה מסירת התראת Arbox",
+                                         "העדכון זמין במרכז ההתראות; לא נשלחת הודעה כפולה")
+
+
+SHOP_KINDS = ("plan", "session", "trial", "regular", "item")
+
+
+def shop_products(data, studio_id, location_id):
+    """Project the account-visible catalog, including class-linked trial variants."""
+    items = []
+    for kind in SHOP_KINDS:
+        rows = data.get(kind)
+        if not isinstance(rows, list):
+            continue
+        for row in rows:
+            if (not isinstance(row, dict) or type(row.get("id")) is not int or row["id"] <= 0
+                    or (row.get("box_fk") is not None and row["box_fk"] != studio_id)
+                    or (row.get("location_box_fk") is not None and row["location_box_fk"] != location_id)
+                    or flag(row.get("active")) is False or row.get("deleted_at")):
+                continue
+            limits = row.get("limitations")
+            items.append({"id": row["id"], "kind": kind, "name": text(row.get("name") or row.get("membership_name"), "פריט"),
+                          "price": row.get("price"), "sessions": row.get("sessions"),
+                          "description": text(row.get("description")),
+                          "recurring": flag(row.get("is_recurring_payment")),
+                          "limitations": [{"header": text(section.get("header")),
+                                           "values": [text(v) for v in section.get("values", []) if isinstance(v, str)]
+                                                     if isinstance(section.get("values"), list) else []}
+                                          for section in limits or [] if isinstance(section, dict)]
+                                         if isinstance(limits, list) else [],
+                          "requires_class_selection": kind in ("trial", "regular")})
+    return items
+
+
+@router.get("/community/shop")
+async def shop(request: Request, x_api_key: str | None = Header(None)):
+    s = state_for(request, x_api_key)
+    await s.syncer.ensure_identity()
+    try:
+        data = await s.client.shop(s.syncer.box_id, s.syncer.location_id)
+    except ArboxError:
+        raise HTTPException(502, "החנות אינה זמינה כרגע")
+    items = shop_products(data, s.syncer.box_id, s.syncer.location_id)
+    portal = None
+    try:
+        portal = official_portal(await s.client.studio_locations(), s.syncer.box_id,
+                                 s.syncer.location_id, s.client.whitelabel)
+    except ArboxError:
+        pass  # The catalog remains useful even when portal metadata is absent.
+    return {"studio_id": s.syncer.box_id, "items": items, "checkout": "studio_portal" if portal else "studio_app",
+            "portal_url": portal, "product_portal_url": portal.replace('/membership?', '/shop?') if portal else None}
+
+
+@router.get("/community/shop/{product_id}")
+async def shop_details(product_id: int, request: Request, x_api_key: str | None = Header(None)):
+    s = state_for(request, x_api_key)
+    await s.syncer.ensure_identity()
+    try:
+        catalog = shop_products(await s.client.shop(s.syncer.box_id, s.syncer.location_id),
+                                s.syncer.box_id, s.syncer.location_id)
+        selected = next((row for row in catalog if row["id"] == product_id), None)
+        if not selected:
+            raise HTTPException(404, "המוצר אינו מוצע בסטודיו הנבחר")
+        details = await s.client.membership_details(product_id, s.syncer.location_id)
+        if (details.get("id") != product_id or details.get("box_fk") != s.syncer.box_id
+                or details.get("location_box_fk") != s.syncer.location_id):
+            raise HTTPException(409, "פרטי המוצר או הסטודיו השתנו")
+        projected = shop_products({selected["kind"]: [details]}, s.syncer.box_id, s.syncer.location_id)
+        if not projected:
+            raise HTTPException(409, "המוצר אינו מוצע עוד")
+        return {"studio_id": s.syncer.box_id, "item": projected[0]}
+    except ArboxError:
+        raise HTTPException(502, "לא ניתן לקרוא את תנאי המוצר כרגע")
+
+
+def official_portal(locations, studio_id, location_id, whitelabel):
+    """generateSiteV2Link's production host, using only returned studio identity.
+
+    Open the public studio portal, where its own UI performs member selection,
+    pricing and payment. No password, account token or Companion key in the URL.
+    """
+    matches = [row for row in locations if isinstance(row, dict) and row.get("id") == studio_id]
+    if len(matches) != 1:
+        return None
+    studio = matches[0]
+    slug = studio.get("external_url_id")
+    if not isinstance(slug, str) or not re.fullmatch(r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?", slug):
+        return None
+    if not any(isinstance(row, dict) and row.get("id") == location_id for row in studio.get("locations_box") or []):
+        return None
+    query = urlencode({"lang": "he", "whitelabel": whitelabel, "location": location_id})
+    return f"https://{slug.lower()}.web.arboxapp.com/membership?{query}"

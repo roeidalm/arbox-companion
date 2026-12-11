@@ -1,0 +1,178 @@
+/* Member workflows: every upstream operation stays on the authenticated server. */
+(function (root) {
+  const actionLabels = {addFriend: 'שליחת בקשת חברות', approveFriend: 'אישור חברות',
+    abortFriendRequest: 'ביטול בקשת חברות', removeFriend: 'הסרת חברות'};
+  const relationLabels = {friends: 'חברים', sent: 'בקשה נשלחה', received: 'בקשה ממתינה לאישור', none: ''};
+  const element = (document, tag, text, className) => {
+    const node = document.createElement(tag);
+    if (text !== undefined) node.textContent = text;
+    if (className) node.className = className;
+    return node;
+  };
+  function validOffer(option) {
+    return option.kind === 'single_class' && option.available === true
+      && ['number', 'string'].includes(typeof option.price)
+      && String(option.price).trim() !== '' && Number(option.price) === 0
+      && typeof option.token === 'string' && /^[A-Za-z0-9_-]{20,100}$/.test(option.token);
+  }
+  async function chooseRegistration({document, mount = document.body, session, studio, getStudio, request, membershipLabel = 'המנוי שנבחר'}) {
+    const response = await request(`/api/schedule/${session.schedule_id}/registration-options`, studio);
+    if (getStudio() !== studio || response.studio_id !== studio || response.schedule_id !== session.schedule_id)
+      throw Error('הסטודיו השתנה. פתחו את האימון מחדש');
+    if (!response.options?.length) return {kind: 'membership'};
+    const dialog = element(document, 'dialog'); dialog.dir = 'rtl'; dialog.className = 'native-dialog';
+    dialog.setAttribute('aria-label', 'אפשרויות הרשמה');
+    const form = element(document, 'form'); form.method = 'dialog';
+    form.append(element(document, 'h2', 'איך להירשם לשיעור?'),
+      element(document, 'p', session.category_name || 'שיעור', 'hint'));
+    const regular = element(document, 'input'); regular.type = 'radio'; regular.name = 'registration'; regular.checked = true;
+    const regularLabel = element(document, 'label', undefined, 'native-option');
+    regularLabel.append(regular, ' שימוש ב־' + membershipLabel); form.append(regularLabel);
+    const choices = [];
+    for (const option of response.options) {
+      const row = element(document, 'label', undefined, 'native-option');
+      const radio = element(document, 'input'); radio.type = 'radio'; radio.name = 'registration'; radio.disabled = !validOffer(option);
+      choices.push({radio, option});
+      const copy = element(document, 'span'); copy.append(element(document, 'strong', option.name),
+        element(document, 'small', `${option.price ?? 'מחיר לא זמין'} ₪ · ${option.reason || ''}`, 'hint'));
+      row.append(radio, copy); form.append(row);
+    }
+    const actions = element(document, 'div', undefined, 'dialog-actions');
+    const cancel = element(document, 'button', 'חזרה'); cancel.value = 'cancel';
+    const accept = element(document, 'button', 'המשך'); accept.value = 'confirm'; accept.className = 'primary';
+    actions.append(cancel, accept); form.append(actions); dialog.append(form); mount.append(dialog); dialog.showModal();
+    return new Promise(resolve => dialog.addEventListener('close', () => {
+      const selected = choices.find(choice => choice.radio.checked && validOffer(choice.option));
+      const result = dialog.returnValue !== 'confirm' || getStudio() !== studio ? null
+        : selected ? {kind: 'single_class', token: selected.option.token} : {kind: 'membership'};
+      dialog.remove(); resolve(result);
+    }, {once: true}));
+  }
+
+  function mount({document, host, mount: target = document.body, getStudio, request, confirm, toast, canWrite = () => true}) {
+    host.replaceChildren(element(document, 'h2', 'חברים, הודעות וחנות'));
+    host.append(element(document, 'p', 'נתונים מהחשבון באפליקציית הסטודיו הנבחרת.', 'hint'));
+    const buttons = element(document, 'div', undefined, 'dialog-actions'); host.append(buttons);
+    let currentDialog = null;
+    async function open(kind) {
+      currentDialog?.close();
+      const studio = getStudio(), dialog = element(document, 'dialog'); currentDialog = dialog;
+      dialog.dir = 'rtl'; dialog.className = 'native-dialog';
+      const titles = {friends: 'חברים', notifications: 'מרכז ההתראות של Arbox', shop: 'החנות של הסטודיו'};
+      dialog.setAttribute('aria-label', titles[kind]);
+      const heading = element(document, 'h2', titles[kind]), close = element(document, 'button', 'סגירה');
+      close.onclick = () => dialog.close();
+      const content = element(document, 'div'), status = element(document, 'p', 'טוען…', 'hint'); status.setAttribute('role', 'status');
+      dialog.append(heading, close);
+      const current = () => currentDialog === dialog && dialog.open && getStudio() === studio;
+      let sequence = 0;
+      const load = async (query = '') => {
+        const version = ++sequence; status.textContent = 'טוען…'; content.replaceChildren();
+        try {
+          const response = await request(`/api/community/${kind}${query ? '?query=' + encodeURIComponent(query) : ''}`, studio);
+          if (!current() || version !== sequence) return;
+          if (response.studio_id !== studio) throw Error('הסטודיו השתנה. פתחו את החלון מחדש');
+          const rows = response[kind === 'shop' ? 'items' : kind] || [];
+          status.textContent = rows.length ? '' : 'אין פריטים להצגה';
+          for (const [href, title] of kind === 'shop' ? [
+            [response.portal_url, 'בחירת מנוי באתר הרשמי'],
+            [response.product_portal_url, 'מוצרים בחנות הרשמית'],
+          ] : []) {
+            try {
+              const url = new URL(href);
+              if (url.protocol === 'https:' && /^[a-z0-9-]+\.web\.arboxapp\.com$/.test(url.hostname) && !url.username && !url.password) {
+                const link = element(document, 'a', title, 'native-shop-link');
+                link.href = url.href; link.target = '_blank'; link.rel = 'noopener noreferrer'; content.append(link);
+              }
+            } catch (_) {}
+          }
+          const groups = new Map();
+          const productInfo = (target, row, full = false) => {
+            target.replaceChildren(element(document, 'p', row.description || '', 'hint'));
+            for (const section of row.limitations || []) {
+              target.append(element(document, 'strong', section.header));
+              const list = element(document, 'ul');
+              for (const value of section.values || []) list.append(element(document, 'li', value));
+              target.append(list);
+            }
+            if (full && !row.limitations?.length)
+              target.append(element(document, 'p', 'לא הוחזרו מגבלות מפורטות למוצר הזה. יש לבדוק התאמה ותנאים באתר הסטודיו.', 'hint'));
+          };
+          for (const row of rows) {
+            const item = element(document, 'article', undefined, 'native-item');
+            item.append(element(document, 'strong', row.name || row.title || 'עדכון'));
+            if (kind === 'friends') {
+              item.append(element(document, 'p', relationLabels[row.status] || '', 'hint'));
+              for (const action of canWrite() ? row.actions || [] : []) {
+                if (!actionLabels[action]) continue;
+                const button = element(document, 'button', actionLabels[action]);
+                button.onclick = async () => {
+                  if (!current() || !canWrite() || button.disabled || !confirm(`${actionLabels[action]} · ${row.name}?`)) return;
+                  button.disabled = true;
+                  try {
+                    await request(`/api/community/friends/${row.id}`, studio, {method: 'POST', body: JSON.stringify({action})});
+                    if (!current()) return;
+                    toast('הפעולה אושרה ב־Arbox'); await load(query);
+                  } catch (error) { if (current()) status.textContent = error.message + ' · רעננו את הרשימה לפני ניסיון נוסף'; }
+                };
+                item.append(button);
+              }
+            } else if (kind === 'shop') {
+              item.append(element(document, 'p', `${row.price ?? 'מחיר לא זמין'} ₪${Number(row.sessions) > 0 ? ' · ' + row.sessions + ' כניסות' : ''}${row.recurring === true ? ' · חיוב מתחדש' : ''}`));
+              const info = element(document, 'div'); productInfo(info, row); item.append(info);
+              const details = element(document, 'button', 'פרטים מלאים מהסטודיו'); details.type = 'button';
+              details.onclick = async () => {
+                if (!current() || version !== sequence || details.disabled) return;
+                details.disabled = true;
+                try {
+                  const result = await request(`/api/community/shop/${row.id}`, studio);
+                  if (!current() || version !== sequence) return;
+                  if (result.studio_id !== studio || result.item?.id !== row.id) throw Error('פרטי המוצר השתנו. רעננו את החנות');
+                  productInfo(info, result.item, true); details.remove();
+                } catch (error) {
+                  if (current() && version === sequence) {status.textContent = error.message; details.disabled = false;}
+                }
+              };
+              item.append(details);
+            } else {
+              item.append(element(document, 'p', row.message || ''), element(document, 'small', row.created_at || '', 'hint'));
+              if (typeof row.has_read === 'boolean') item.append(element(document, 'small', row.has_read ? 'נקראה' : 'טרם נקראה', 'native-read-state'));
+            }
+            if (kind === 'shop') {
+              if (!groups.has(row.kind)) {
+                const linked = row.requires_class_selection === true;
+                const group = element(document, linked ? 'details' : 'section', undefined, 'native-shop-group');
+                const label = {plan: 'מנויים', session: 'כרטיסיות', trial: 'אפשרויות ניסיון לפי שיעור', regular: 'אפשרויות נוספות לפי שיעור', item: 'מוצרים'}[row.kind] || 'אפשרויות נוספות';
+                group.append(element(document, linked ? 'summary' : 'h3', label));
+                if (linked) group.append(element(document, 'p', 'האפשרויות משויכות לשיעורים מסוימים. בחרו שיעור ובדקו את תנאי ההרשמה; המחיר לבדו אינו קובע זכאות.', 'hint'));
+                groups.set(row.kind, group); content.append(group);
+              }
+              groups.get(row.kind).append(item);
+            } else content.append(item);
+          }
+        } catch (error) { if (current() && version === sequence) status.textContent = error.message; }
+      };
+      if (kind === 'friends') {
+        const form = element(document, 'form'), input = element(document, 'input'); input.type = 'search'; input.placeholder = 'חיפוש חברים לפי שם'; input.maxLength = 100;
+        input.setAttribute('aria-label', 'חיפוש חברים');
+        const search = element(document, 'button', 'חיפוש'); search.type = 'submit';
+        const all = element(document, 'button', 'החברים שלי'); all.type = 'button'; all.onclick = () => {input.value = ''; load();};
+        form.onsubmit = event => {event.preventDefault(); const text = input.value.trim(); if (text.length >= 2) load(text); else status.textContent = 'הקלידו לפחות שני תווים';};
+        form.append(input, search, all); dialog.append(form);
+      }
+      if (kind === 'notifications') dialog.append(element(document, 'p', 'מרכז העדכונים של Arbox. זהו רענון מהשרת; התראות לטלפון נשלחות דרך הערוצים שהגדרת.', 'hint'));
+      if (kind === 'shop') dialog.append(element(document, 'p', 'הקטלוג מוצג לפי הסטודיו הנבחר. בחירת מסלול ותשלום מתבצעים באתר הרשמי או באפליקציית הסטודיו. הרשמה לשיעור בודד ב־0 ₪ זמינה מתוך השיעור עצמו.', 'hint'));
+      const refresh = element(document, 'button', 'רענון'); refresh.onclick = () => load();
+      dialog.append(status, content, refresh); target.append(dialog);
+      dialog.addEventListener('close', () => {sequence++; content.replaceChildren(); dialog.remove(); if (currentDialog === dialog) currentDialog = null;}, {once: true});
+      dialog.showModal(); await load();
+    }
+    for (const [kind, title] of [['friends', 'חברים'], ['notifications', 'מרכז התראות'], ['shop', 'חנות ומנויים']]) {
+      const button = element(document, 'button', title); button.type = 'button'; button.onclick = () => open(kind); buttons.append(button);
+    }
+    return {close: () => currentDialog?.close()};
+  }
+  const api = {validOffer, chooseRegistration, mount};
+  if (typeof module === 'object' && module.exports) module.exports = api;
+  else root.ArboxNative = api;
+})(typeof globalThis === 'object' ? globalThis : this);

@@ -31,6 +31,7 @@ DEFAULTS: dict = {
     # push reminder before a booked class; 0 = off (the calendar event already
     # carries its own alarms, so this is opt-in rather than a second default)
     "class_reminder_minutes": 0,
+    "upstream_notifications_enabled": False,
     # Class categories this membership cannot book. Filled automatically the
     # first time Arbox answers classTypeRestricts, and editable by hand.
     # Names, not ids: the error hands us the name, and it is what a person
@@ -288,6 +289,10 @@ class Settings:
     @property
     def base_url(self) -> str:
         return self._data.get("base_url", "")
+
+    @property
+    def upstream_notifications_enabled(self) -> bool:
+        return self._data.get("upstream_notifications_enabled") is True
 
     @property
     def external_url(self) -> str:
@@ -669,6 +674,7 @@ class Settings:
             config["routes"] = {kind: {**route, "target": "***" if "://" in route.get("target", "") else route.get("target", "")}
                                 for kind, route in config.get("routes", {}).items()}
         return {"discord": discord, "timezone": self.timezone,
+                "upstream_notifications_enabled": self.upstream_notifications_enabled,
                 "retention": self.retention,
                 "blocked_categories": self.blocked_categories,
                 "late_cancel_warning_minutes": self.late_cancel_warning_minutes,
@@ -692,6 +698,9 @@ class Settings:
     def update(self, patch: dict) -> None:
         """Apply a settings patch from the UI. '***' means keep the stored secret."""
         from urllib.parse import urlsplit
+        if "upstream_notifications_enabled" in patch:
+            if type(patch["upstream_notifications_enabled"]) is not bool:
+                raise ValueError("העברת התראות Arbox חייבת להיות פעילה או כבויה")
         if "balance_reminder" in patch:
             config = patch['balance_reminder']
             if not isinstance(config, dict) or set(config) - {'enabled', 'days_before', 'min_entries'}:
@@ -880,6 +889,8 @@ class Settings:
             scoped = dict(self._data.get('balance_reminders_by_studio') or {})
             scoped[str(getattr(self, '_active_studio_id', None))] = {**self.balance_reminder, **patch['balance_reminder']}
             self._data['balance_reminders_by_studio'] = scoped
+        if "upstream_notifications_enabled" in patch:
+            self._data["upstream_notifications_enabled"] = patch["upstream_notifications_enabled"]
         self.save()
 
     def notification_targets(self, channel: str, kind: str) -> list[str]:

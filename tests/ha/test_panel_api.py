@@ -9,6 +9,51 @@ from test_feedback import coordinator, Response
 
 
 class PanelTests(unittest.IsolatedAsyncioTestCase):
+    async def test_native_workflows_keep_view_action_permissions_and_studio_binding(self):
+        calls = []
+        async def request(server, method, path, *args, **kwargs):
+            calls.append((method, path, args, kwargs))
+            return {'studio_id': 8} if path == '/panel/context' else {'ok': True}
+        self.entry.options[api.VIEW_USERS] = ['user']
+        with patch.object(api, 'request', request):
+            for resource, path, params in [
+                ('registration_options', '/schedule/123/registration-options', {'schedule_id': 123}),
+                ('community_friends', '/community/friends', {'query': 'Test'}),
+                ('community_shop', '/community/shop', {}),
+                ('community_shop_detail', '/community/shop/42', {'product_id': 42}),
+                ('community_notifications', '/community/notifications', {}),
+            ]:
+                await api.ws_read.__wrapped__(self.hass, self.conn, {
+                    'id': 1, 'entry_id': 'one', 'resource': resource,
+                    'params': {'studio_id': 8, **params}})
+                self.assertEqual(calls[-1][1], path)
+                self.assertEqual(calls[-1][2], (8,))
+            calls.clear()
+            for action, data in [('single_class', {'schedule_id': 123, 'token': 'opaque'}),
+                                 ('friend_action', {'user_id': 42, 'action': 'addFriend'})]:
+                await api.ws_action.__wrapped__(self.hass, self.conn, {
+                    'id': 2, 'entry_id': 'one', 'action': action, 'studio_id': 8, 'data': data})
+            self.assertEqual(calls, [])
+            self.entry.options[api.ACTION_USERS] = ['user']
+            await api.ws_action.__wrapped__(self.hass, self.conn, {
+                'id': 3, 'entry_id': 'one', 'action': 'single_class', 'studio_id': 8,
+                'data': {'schedule_id': 123, 'token': 'opaque'}})
+            self.assertEqual(calls[-1], ('POST', '/schedule/123/single-class', (8,), {'data': {'token': 'opaque'}}))
+
+    async def test_shop_details_reject_invalid_product_and_stale_studio(self):
+        self.entry.options[api.VIEW_USERS] = ['user']
+        for params in ({'studio_id': 8}, {'studio_id': 8, 'product_id': True},
+                       {'studio_id': 8, 'product_id': '../other'}, {'studio_id': 8, 'product_id': -1}):
+            await api.ws_read.__wrapped__(self.hass, self.conn, {'id': 1, 'entry_id': 'one',
+                'resource': 'community_shop_detail', 'params': params})
+            self.assertEqual(self.conn.send_error.call_args.args[1], 'invalid_input')
+        self.server._session.request.assert_not_called()
+        with patch.object(api, 'request', return_value={'studio_id': 9}) as req:
+            await api.ws_read.__wrapped__(self.hass, self.conn, {'id': 1, 'entry_id': 'one',
+                'resource': 'community_shop_detail', 'params': {'studio_id': 8, 'product_id': 42}})
+            self.assertEqual(self.conn.send_error.call_args.args[1], 'conflict')
+            req.assert_called_once()
+
     def setUp(self):
         self.entry = SimpleNamespace(domain="arbox", title="My Arbox", options={})
         self.server = coordinator()

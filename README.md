@@ -14,6 +14,18 @@ Two parts, one repo:
 | [`arbox-server/`](arbox-server/) | The brain. Owns the Arbox session, syncs the schedule into SQLite, serves a Hebrew RTL web UI, evaluates booking rules, sends notifications (Telegram / HA). |
 | [`custom_components/arbox/`](custom_components/arbox/) | HACS integration. Hosts the full Arbox panel inside HA, with schedule, bookings, journal and automations; also exposes sensors/calendar/services. Talks only to your internal server. |
 
+**Member app workflows:** Settings → Studio (or Studio in the HA panel) includes
+friends, the Arbox notification center and the selected studio's shop. A studio
+portal link appears only when Arbox supplies its matching studio/location identity;
+the official portal handles paid membership selection and payment. From a class's
+manual registration action, an explicitly offered single-class service at 0 ₪ can
+be selected without spending a membership entry. This is separate from a card,
+and recurring automations continue to use their existing membership selection.
+Settings → Notifications can opt into forwarding new Arbox inbox updates every
+five minutes through the existing channels' **studio messages** kind. Initial
+history is not resent and Moveom's device push registration is untouched.
+See the [Moveom investigation and verification boundary](docs/moveom-parity.md).
+
 **One Arbox client only:** the integration talks to the server, the server
 talks to Arbox. Never run the old direct-to-Arbox integration alongside the
 server.

@@ -357,6 +357,55 @@ class ArboxClient:
         # feed's payload is the top-level object itself
         return r if isinstance(r, dict) else {}
 
+    async def notification_center(self) -> dict:
+        result = await self._request("GET", "/api/v2/messagesCenter")
+        if not isinstance(result, dict):
+            raise ArboxError("Unexpected notification center response")
+        return result
+
+    async def search_friends(self, text: str) -> list[dict]:
+        result = await self._request("POST", "/api/v2/search", {"input": text})
+        data = result.get("data") if isinstance(result, dict) else None
+        if not isinstance(data, list):
+            raise ArboxError("Unexpected friend search response")
+        return data
+
+    async def friend_action(self, user_id: int, action: str) -> dict:
+        return await self._request("POST", "/api/v2/friendConnection", {
+            "id": user_id, "action": action, "profile": False,
+        })
+
+    async def shop(self, box_id: int, location_id: int) -> dict:
+        result = await self._request("GET", f"/api/v2/shop/{box_id}/{location_id}")
+        data = result.get("data") if isinstance(result, dict) else None
+        if not isinstance(data, dict):
+            raise ArboxError("Unexpected shop response")
+        return data
+
+    async def studio_locations(self) -> list[dict]:
+        result = await self._request("GET", "/api/v2/boxes/locations")
+        data = result.get("data") if isinstance(result, dict) else None
+        if not isinstance(data, list):
+            raise ArboxError("Unexpected studio locations response")
+        return data
+
+    async def book_single_class(self, schedule_id: int, product: dict, box_id: int) -> dict:
+        """Native payForSlot protocol. Caller must freshly verify a zero price.
+
+        The id here is a service product, not a membership_user id. Do not use
+        this method for a paid product: payLater can create a studio debt.
+        """
+        from .native_features import zero_price
+        if product.get("type") != "service" or not zero_price(product.get("price")):
+            raise ValueError("Only verified zero-price single classes are supported")
+        result = await self._request("POST", "/api/v2/scheduleUser/insert", {
+            "schedule_id": schedule_id, "membership_user_id": product["id"],
+            "extras": {"spot": None, "invited_by": None, "payForSlot": True,
+                       "purchaseData": {"payment_object": {"payment_details": {}, "payLater": True},
+                                        "cart": [{**product, "quantity": 1}], "boxes_id": box_id}},
+        })
+        return result.get("data", {}) if isinstance(result, dict) else {}
+
     # ----------------------------------------------------------- write APIs
     # Payloads verified against a HAR capture of the real app (2026-08-26).
     # Every write returns the FULL updated session object in `data` — callers

@@ -23,6 +23,8 @@ were checked against the Hermes disassembly and authenticated read-only response
   A pending offer must not be announced as a booking.
 * `messagesCenter` includes personal `boxMessage` reminders absent from
   `user/feed.boxMessage`. Ignoring that inbox kind loses real notifications.
+  Its `feeds_deleted_at` removes a home-feed card, not the inbox notification;
+  personal reminders can already carry that timestamp when created.
 
 No place was freed artificially, no other participant was modified and no
 approval or booking was submitted during this investigation.

@@ -65,7 +65,8 @@ async def test_personal_studio_reminder_absent_from_public_feed_is_forwarded_onc
     await forward_notifications(engine)
     engine.notifier.send.assert_not_awaited()
     engine.client.notification_center.return_value['data'].append(
-        {'id': 2, 'action': 'boxMessage', 'message': 'New class reminder'})
+        {'id': 2, 'action': 'boxMessage', 'message': 'New class reminder',
+         'removed': 0, 'deleted_at': None, 'feeds_deleted_at': '2026-12-11 17:00:00'})
     await forward_notifications(engine); await forward_notifications(engine)
     engine.notifier.send.assert_awaited_once_with('🔔 הודעה מהסטודיו\nNew class reminder', kind='studio')
 

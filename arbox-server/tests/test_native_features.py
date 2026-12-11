@@ -199,6 +199,18 @@ def test_community_routes_are_keyed_and_use_the_selected_studio(client, booking,
     assert api.friend_action.await_count == 1
 
 
+def test_friend_list_uses_selected_client_not_sanitized_discovery_profile(client, booking, monkeypatch):
+    api = booking.state.client
+    monkeypatch.setattr(api, 'friend_connections', AsyncMock(return_value=[
+        {'status': 1, 'user': {'id': 42, 'full_name': 'Test friend'}}]))
+    monkeypatch.setattr(api, 'profile', AsyncMock(return_value={'users_boxes': []}))
+    result = client.get('/api/community/friends', headers=booking.headers)
+    assert result.status_code == 200
+    assert result.json()['friends'][0]['id'] == 42
+    api.friend_connections.assert_awaited_once()
+    api.profile.assert_not_awaited()
+
+
 @pytest.mark.asyncio
 async def test_notification_bridge_is_opt_in_seeds_without_flood_and_deduplicates(tmp_path):
     from app.settings import Settings

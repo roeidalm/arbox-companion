@@ -228,7 +228,7 @@ async def friends(request: Request, query: str = Query("", max_length=100),
         raise HTTPException(422, "הקלידו לפחות שני תווים")
     try:
         rows = (await s.client.search_friends(query) if query else
-                (await s.client.profile()).get("friend_connection", []))
+                await s.client.friend_connections())
         if not isinstance(rows, list):
             raise ArboxError("Unexpected friend list")
     except ArboxError:

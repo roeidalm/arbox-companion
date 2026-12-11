@@ -99,7 +99,7 @@ async def reconcile(engine, histories, *, now):
     members = await store.get_meta('memberships') or []
     known_mids = {m['id'] for m in members if type(m.get('id')) is int and m['id'] > 0}
     checked = 0
-    for sid, operation in list(pending.items()):
+    for sid, operation in sorted(pending.items(), key=lambda item: checks.get(item[0], 0)):
         current = await store.get_session(int(sid)) or {}
         if current.get('user_booked') is not None or current.get('user_in_standby') is not None:
             pending.pop(sid)

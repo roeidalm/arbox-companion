@@ -154,6 +154,23 @@ async def test_failed_evidence_is_throttled_and_studio_keys_remain_separate(engi
 
 
 @pytest.mark.asyncio
+async def test_failed_checks_do_not_starve_other_old_attempts(engine):
+    key, operation, rows, groups = await seed(engine)
+    pending = {'70': operation}
+    for sid in (75, 76):
+        await engine.store.upsert_sessions([raw(sid, day='2026-09-06')], box_id=73)
+        pending[str(sid)] = {**operation, 'session':await engine.store.get_session(sid)}
+    await engine.store.set_meta(key, pending)
+    engine.client.schedule_between.side_effect = ArboxError('offline')
+    await reconcile(engine, {}, now=NOW)
+    assert engine.client.schedule_between.await_count == 2
+    await reconcile(engine, {}, now=NOW)
+    assert engine.client.schedule_between.await_count == 3
+    checks = await engine.store.get_meta(engine.membership_policy.key(0) + ':uncertain_checks')
+    assert set(checks) == {'70', '75', '76'}
+
+
+@pytest.mark.asyncio
 async def test_positive_booking_still_resolves_without_negative_reads(engine):
     key, operation, rows, groups = await seed(engine)
     await engine.store.upsert_sessions([{**rows[0], 'user_booked':170}], box_id=73)

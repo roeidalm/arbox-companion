@@ -72,9 +72,22 @@ const server=http.createServer((req,res)=>{
    assert.equal(await occurrence.getByRole('radio').first().isChecked(),true);
    await occurrence.getByRole('radio').nth(3).check();
    await occurrence.getByRole('spinbutton',{name:'סף שעות לפני השיעור'}).fill('2.5');
+   if(mode==='ha'){
+    await page.evaluate(()=>{fixture.summary.quota.extraPoll=(fixture.summary.quota.extraPoll||0)+1;return panel.load();});
+    assert.equal(await occurrence.isVisible(),true,'poll preserves per-class policy dialog');
+    assert.equal(await occurrence.getByRole('spinbutton',{name:'סף שעות לפני השיעור'}).inputValue(),'2.5');
+    assert.equal(await occurrence.getByRole('radio').nth(3).isChecked(),true);
+   }
    assert.ok(await occurrence.evaluate(el=>el.scrollWidth-el.clientWidth)<3);
    await page.screenshot({path:path.join(out,`${mode}-class-waitlist-${width}.png`)});
    await occurrence.getByRole('button',{name:'סגירה',exact:true}).click();
+   if(mode==='ha' && width===390){
+    await page.getByRole('button',{name:'אישור מקום בהמתנה',exact:true}).first().click();
+    await occurrence.getByRole('radio').first().waitFor();
+    await page.evaluate(()=>{panel._entry.can_write=false;panel.render();});
+    assert.equal(await occurrence.count(),0,'permission revocation closes native dialog');
+    await page.evaluate(()=>{panel._entry.can_write=true;panel.render();});
+   }
    await page.getByRole('button',{name:'ניהול מנויים בסטודיו',exact:true}).click();await page.locator('.mu-membership').first().waitFor();
    assert.equal(await page.locator('.mu-membership[open]').count(),0);
    await page.locator('.mu-membership>summary').first().click();
@@ -84,6 +97,7 @@ const server=http.createServer((req,res)=>{
    if(mode==='ha'){await page.evaluate(()=>{fixture.summary.quota.extraPoll=1;return panel.load();});assert.equal(await checkbox.isChecked(),false,'poll preserves draft');}
    const studioOverflow=await page.evaluate(()=>{const el=document.querySelector('arbox-app-panel')?.shadowRoot.querySelector('.app')||document.documentElement;return el.scrollWidth-el.clientWidth;});assert.ok(studioOverflow<3,`${mode} Studio ${width} overflows by ${studioOverflow}`);
    await page.screenshot({path:path.join(out,`${mode}-studio-${width}.png`)});
+   if(mode==='ha') await page.evaluate(()=>{panel.closeInline();panel.render();});
    if(width<=390){
     await page.getByRole('button',{name:'כשמתפנה מקום בהמתנה',exact:true}).click();
     const waiting=page.getByRole('dialog',{name:'כשמתפנה מקום בהמתנה',exact:true});
@@ -92,6 +106,11 @@ const server=http.createServer((req,res)=>{
     assert.equal(await waiting.getByRole('radio').first().isChecked(),true);
     await waiting.getByRole('radio').nth(2).check();
     await waiting.getByRole('spinbutton',{name:'סף שעות לפני השיעור'}).fill('4');
+    if(mode==='ha'){
+     await page.evaluate(()=>{fixture.summary.quota.extraPoll=(fixture.summary.quota.extraPoll||0)+1;return panel.load();});
+     assert.equal(await waiting.isVisible(),true,'poll preserves studio policy dialog');
+     assert.equal(await waiting.getByRole('radio').nth(2).isChecked(),true);
+    }
     assert.ok(await waiting.evaluate(el=>el.scrollWidth-el.clientWidth)<3);
     await page.screenshot({path:path.join(out,`${mode}-waitlist-policy-${width}.png`)});
     await waiting.getByRole('button',{name:'סגירה',exact:true}).click();
@@ -108,6 +127,10 @@ const server=http.createServer((req,res)=>{
     await page.getByRole('button',{name:'מרכז התראות',exact:true}).click();
     const inbox=page.getByRole('dialog',{name:'מרכז ההתראות של Arbox',exact:true});
     await inbox.getByText('בקשה חדשה לדוגמה',{exact:true}).waitFor();
+    if(mode==='ha'){
+     await page.evaluate(()=>{fixture.summary.quota.extraPoll=(fixture.summary.quota.extraPoll||0)+1;return panel.load();});
+     assert.equal(await inbox.isVisible(),true,'poll preserves inbox dialog');
+    }
     assert.equal(await inbox.getByText('טרם נקראה',{exact:true}).count(),1);
     assert.equal(await inbox.getByText('נקראה',{exact:true}).count(),1);
     await inbox.getByRole('button',{name:'סגירה',exact:true}).click();

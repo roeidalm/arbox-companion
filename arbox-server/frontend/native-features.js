@@ -237,7 +237,8 @@
     for (const [kind, title] of [['friends', 'חברים'], ['notifications', 'מרכז התראות'], ['shop', 'חנות ומנויים'], ['policy', 'כשמתפנה מקום בהמתנה']]) {
       const button = element(document, 'button', title); button.type = 'button'; button.onclick = () => open(kind); buttons.append(button);
     }
-    return {close: () => currentDialog?.close(), openPolicy: session => open('policy', session)};
+    return {close: () => currentDialog?.close(), isOpen: () => currentDialog?.open === true,
+      openPolicy: session => open('policy', session)};
   }
   function openStandbyPolicy(options) {
     const ui = mount(options); ui.ready = ui.openPolicy(options.session); return ui;

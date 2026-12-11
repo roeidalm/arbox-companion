@@ -273,6 +273,42 @@ test("unchanged polling data does not detach focused DOM controls", () => {
   assert.equal(replacements, 2);
 });
 
+function nativeDialogHarness(field) {
+  const {panel, context} = harness();
+  context.document.createElement = () => ({});
+  panel.shadowRoot = {activeElement: null}; panel._meta = {};
+  panel._tab = 'studio'; panel._currentContext = {studio_id: 7};
+  let replacements = 0, open = false;
+  panel._content = {replaceChildren: () => replacements++};
+  panel[field] = {isOpen: () => open, close: () => {open = false;}};
+  panel.render_studio = panel.render_mine = () => {panel[field].close();};
+  panel.render(); open = true;
+  return {panel, isOpen: () => open, replacements: () => replacements};
+}
+
+test('changed polling data preserves an open native dialog and its owner', () => {
+  for (const field of ['_nativeFeatures', '_standbyPolicy']) {
+    const h = nativeDialogHarness(field);
+    h.panel._data.summary = {last_sync: '2026-12-11T18:30:00'};
+    h.panel.render();
+    assert.equal(h.isOpen(), true);
+    assert.equal(h.replacements(), 1);
+  }
+});
+
+test('account, studio, view and permission changes close native dialogs before rendering', () => {
+  for (const field of ['_nativeFeatures', '_standbyPolicy']) for (const change of ['account', 'studio', 'view', 'permission']) {
+    const h = nativeDialogHarness(field);
+    if (change === 'account') h.panel._entry.entry_id = 'account-2';
+    if (change === 'studio') h.panel._currentContext.studio_id = 8;
+    if (change === 'view') h.panel._tab = 'mine';
+    if (change === 'permission') h.panel._entry.can_write = false;
+    h.panel.render();
+    assert.equal(h.isOpen(), false, `${field} ${change}`);
+    assert.equal(h.replacements(), 2);
+  }
+});
+
 test('My history is read lazily and keeps cancelled and accepted changes visible', async () => {
   const { panel, context } = harness();
   const make = tag => ({tag, childNodes:[], append(...children){this.childNodes.push(...children);}});

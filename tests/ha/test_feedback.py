@@ -4,6 +4,8 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import AsyncMock, Mock, patch
 
+# HA initializes its validation compatibility layer before integrations import it.
+import homeassistant  # noqa: F401
 import voluptuous as vol
 
 from custom_components.arbox import feedback as api

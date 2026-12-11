@@ -1,5 +1,5 @@
 import { feedbackTemplate, mountFeedback } from "./feedback-form.js?v=3.5.4";
-import {renderCalendar, calendarRange, calendarSignature} from './panel-calendar.js?v=3.4.0';
+import {renderCalendar, calendarRange, calendarSignature} from './panel-calendar.js?v=3.4.1';
 import {renderJournal, journalSignature} from './panel-journal.js?v=3.4.0';
 import {policySummary, policyEditor} from './membership-policy.js?v=3';
 import {quotaSummary, quotaRow, membershipDisclosure} from './membership-ui.js?v=1';
@@ -8,7 +8,7 @@ import {calendarLinks} from './session-calendar.js?v=1';
 import {filterPicker, workoutSummary} from './filter-picker.js?v=2';
 import './attendees.js?v=4';
 import './cancel-confirmation.js?v=1';
-import './native-features.js?v=5';
+import './native-features.js?v=6';
 
 const TABS = [
   ["overview", "◈", "סקירה"],
@@ -79,7 +79,7 @@ export function sessionStatus(s) {
   if (s.status)
     return [STATUS[s.status] || s.status, hasFeedback(s) ? "reviewed" : ""];
   if (s.user_booked != null) return ["✓ מוזמן" + (s.entry_cost === 0 ? ' · ללא ניקוב' : ''), "booked"];
-  if (s.user_in_standby != null) return ["בהמתנה", "waiting"];
+  if (s.user_in_standby != null) return [globalThis.ArboxNative.waitlistLabel(s.stand_by_position), "waiting"];
   if (s.planning && !['ready', 'free_pending'].includes(s.planning.state)) return ["⚠ דורש בדיקה", "warning"];
   if (s.watched) return ["⏳ מתוזמן", "planned"];
   if (s.automation_skipped) return ["⏭ דולג הפעם", "skipped"];

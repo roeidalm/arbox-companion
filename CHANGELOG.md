@@ -3,6 +3,10 @@
 This file describes user-facing changes. Published artifacts and generated commit
 lists are available in [GitHub Releases](https://github.com/roeidalm/arbox-companion/releases).
 
+## 1.70.1
+
+- Show the member's actual waitlist position in Home Assistant class cards/details/calendar, website status labels and the shared diagnostic screen. Unknown positions remain unknown; no queue rank is inferred from availability. Integration 3.10.1 refreshes the affected frontend assets. Keep a selected free-registration intent marked as planned in the HA calendar while its offer awaits verification.
+
 ## 1.70.0
 
 - Opt into a zero-price single-class booking strategy for recurring rules or individual scheduled classes. Revalidate the exact studio, occurrence, service offer, price and registration window before writing. Never substitute a membership, paid purchase or membership waitlist. Individual pins take priority over recurring rules; conflicting rule strategies pause for review.

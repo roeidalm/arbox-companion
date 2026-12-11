@@ -11,7 +11,7 @@ const members=[
 ];
 const rows=[];for(let day=13;day<=19;day++)for(let j=0;j<6;j++)rows.push({schedule_id:day*100+j,date:`2026-09-${day}`,start_time:`${String(8+j*2).padStart(2,'0')}:00`,end_time:`${String(9+j*2).padStart(2,'0')}:15`,category_name:['HS, Mobility & Strength','Movement basics','Flex- Back\\Arches'][j%3],category_id:j%3+1,coach_name:['נועה ברומפמן','רוני גוזלי','ליאור מרפי'][j%3],registered:8,max_users:12,free:4,registration_open:true,booking_option:'insertScheduleUser',user_booked:null,user_in_standby:null});
 Object.assign(rows[0],{user_booked:100,booking_option:'cancelScheduleUser',membership_user_id:1,entry_cost:0});
-Object.assign(rows[7],{user_in_standby:101,booking_option:'cancelWaitList',membership_user_id:2});
+Object.assign(rows[7],{user_in_standby:101,stand_by_position:3,booking_option:'cancelWaitList',membership_user_id:2});
 Object.assign(rows[14],{watched:true,registration_open:false,planning:{state:'ready',membership_user_id:2,reason:'מכוסה במנוי ובמכסה'}});
 Object.assign(rows[18],{watched:true,registration_open:false,planning:{state:'no_capacity',membership_user_id:1,reason:'המכסה של המנוי המתאים מלאה — ההרשמה מושהית'}});
 Object.assign(rows[24],{planning_source:'autobook',autobook_match:true,registration_open:false,planning:{state:'ready',membership_user_id:1,reason:'מכוסה במנוי ובמכסה'}});
@@ -34,7 +34,7 @@ fixture.community_notifications = fixture['community/notifications'] = {studio_i
  {id:'2',title:'הודעה מהסטודיו',message:'עדכון לדוגמה',has_read:true}]};
 fixture.community_standby_policy = fixture['standby-policy'] = {studio_id:8, policy:{mode:'notify',min_hours_before:4}};
 fixture.class_standby_policy = fixture[`schedule/${rows[7].schedule_id}/standby-policy`] = {studio_id:8, schedule_id:rows[7].schedule_id, session:rows[7], occurrence_token:'synthetic-details', preview:{server_now:'2026-09-13T04:00:00Z',start_at:'2026-09-14T07:00:00Z',timezone:'Asia/Jerusalem'}, source:'studio', policy:null, studio_policy:{mode:'notify',min_hours_before:4}, effective_policy:{mode:'notify',min_hours_before:4}};
-fixture.diagnostics={studio_id:8,server_now:'2026-09-13T04:00:00Z',timezone:'Asia/Jerusalem',poll:{status:'ok',finished_at:'2026-09-13T03:59:30Z',last_success_at:'2026-09-13T03:59:30Z',watching:1},channels:['discord'],waiting:[],notices:[{event_kind:'reminder',event_id:'synthetic-42',at:'2026-09-13T03:58:00Z',state:'submitted',duplicates:1,discord:[{state:'sent',has_provider_receipt:true}]}]};
+fixture.diagnostics={studio_id:8,server_now:'2026-09-13T04:00:00Z',timezone:'Asia/Jerusalem',poll:{status:'ok',finished_at:'2026-09-13T03:59:30Z',last_success_at:'2026-09-13T03:59:30Z',watching:1},channels:['discord'],waiting:[{schedule_id:rows[7].schedule_id,category_name:rows[7].category_name,date:rows[7].date,start_time:rows[7].start_time,position:3,policy:{mode:'notify',min_hours_before:4},preview:{server_now:'2026-09-13T04:00:00Z',start_at:'2026-09-14T07:00:00Z'}}],notices:[{event_kind:'reminder',event_id:'synthetic-42',at:'2026-09-13T03:58:00Z',state:'submitted',duplicates:1,discord:[{state:'sent',has_provider_receipt:true}]}]};
 const harness=`<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>body{margin:0}arbox-app-panel{display:block}</style><script type="module">import '/arbox_frontend/app-panel.js';const fixture=${JSON.stringify(fixture)},context=${JSON.stringify(context)};window.writes=[];window.fixture=fixture;const p=document.createElement('arbox-app-panel');window.panel=p;p.panel={config:{}};p.hass={connected:true,themes:{darkMode:true},callWS:async msg=>{if(msg.type==='arbox/panel/entries')return {entries:[{entry_id:'demo',title:'סטודיו בדיקה',can_write:true}]};if(msg.type==='arbox/panel/action'){window.writes.push(msg);if(msg.action==='planning_membership_options')return {data:{category_name:'Movement',memberships:fixture.summary.memberships,options:fixture.summary.memberships.map((m,i)=>({id:m.id,name:m.plan,available:true,selected:i===0,token:'choice-'+m.id}))}};return {data:{ok:true}};}const key=msg.resource==='membership_policies'?'membership-policies':msg.resource;return {data:fixture[key]||{},context,can_write:true};}};document.body.append(p);p._date='2026-09-13';</script>`;
 const mutations=[];
 const server=http.createServer((req,res)=>{
@@ -56,6 +56,7 @@ const server=http.createServer((req,res)=>{
    await page.setViewportSize({width,height:900});await page.goto(origin+url);await page.reload();await page.locator('.mu-bar').first().waitFor({timeout:8000}).catch(async e=>{console.error(await page.locator('body').innerText());throw e;});
    const welcome=page.getByRole('button',{name:'הבנתי',exact:true}); if(await welcome.isVisible()) await welcome.click();
    assert.equal(await page.locator('.mu-quota-row').count(),2);
+   assert.ok(await page.getByText('בהמתנה · מקום 3',{exact:true}).count()>0);
    assert.ok(await page.getByText('שיעור בודד · ללא ניקוב',{exact:true}).count()>0);
    const bars=await page.locator('.mu-bar').evaluateAll(ns=>ns.map(n=>({width:n.getBoundingClientRect().width,parts:[...n.children].reduce((v,x)=>v+x.getBoundingClientRect().width,0)})));
    assert.ok(bars.every(b=>Math.abs(b.width-b.parts)<2),'quota bar must fill entire track');
@@ -141,6 +142,7 @@ const server=http.createServer((req,res)=>{
     const diag=page.getByRole('dialog',{name:'אבחון המתנה והתראות',exact:true});
     await diag.getByText(/Discord אישר מסירה/).waitFor();
     assert.equal(await diag.getByText(/1 ניסיונות כפולים נחסמו/).count(),1);
+    assert.equal(await diag.getByText(/בהמתנה · מקום 3/).count(),1);
     assert.ok(await diag.evaluate(el=>el.scrollWidth-el.clientWidth)<3);
     await page.screenshot({path:path.join(out,`${mode}-diagnostics-${width}.png`)});
     await diag.getByRole('button',{name:'סגירה',exact:true}).click();

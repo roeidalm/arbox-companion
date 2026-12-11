@@ -9,6 +9,9 @@
     if (className) node.className = className;
     return node;
   };
+  function waitlistLabel(position) {
+    return Number.isSafeInteger(position) && position > 0 ? `בהמתנה · מקום ${position}` : 'בהמתנה';
+  }
   function validOffer(option) {
     return option.kind === 'single_class' && option.available === true
       && ['number', 'string'].includes(typeof option.price)
@@ -119,7 +122,7 @@
             add('העברת הודעות מקור מהסטודיו', response.upstream_notifications_enabled ? 'פעילה' : 'כבויה');
             for (const row of response.waiting || []) {
               const d = row.last_decision;
-              add(`${row.category_name || 'שיעור'} · ${row.date} ${(row.start_time || '').slice(0,5)}`, `${d ? (states[d.state] || d.state) + ' · ' + time(d.at, response.timezone) + ' · ' + (d.reason || '') : 'טרם נשמרה החלטה למועד הזה'}\nאם תתקבל הצעה כעת: ${previewDecision(row.preview, row.policy)}${d?.deadline ? '\nמועד אחרון לאישור: ' + time(d.deadline, response.timezone) : ''}`);
+              add(`${row.category_name || 'שיעור'} · ${row.date} ${(row.start_time || '').slice(0,5)}`, `${waitlistLabel(row.position)}\n${d ? (states[d.state] || d.state) + ' · ' + time(d.at, response.timezone) + ' · ' + (d.reason || '') : 'טרם נשמרה החלטה למועד הזה'}\nאם תתקבל הצעה כעת: ${previewDecision(row.preview, row.policy)}${d?.deadline ? '\nמועד אחרון לאישור: ' + time(d.deadline, response.timezone) : ''}`);
             }
             if (!response.waiting?.length) add('שיעורים בהמתנה', 'אין כרגע שיעורים בהמתנה בסטודיו הזה');
             for (const d of response.recent_decisions || []) {
@@ -333,7 +336,7 @@
   function openStandbyPolicy(options) {
     const ui = mount(options); ui.ready = ui.openPolicy(options.session); return ui;
   }
-  const api = {validOffer, previewDecision, chooseAutomation, chooseRegistration, mount, openStandbyPolicy};
+  const api = {validOffer, waitlistLabel, previewDecision, chooseAutomation, chooseRegistration, mount, openStandbyPolicy};
   if (typeof module === 'object' && module.exports) module.exports = api;
   else root.ArboxNative = api;
 })(typeof globalThis === 'object' ? globalThis : this);

@@ -10,6 +10,7 @@ function harness() {
   );
   let Panel;
   const context = {
+    ArboxNative: require("../frontend/native-features.js"),
     calendarRange: (date) => ({date_from:date,date_to:date}),
     calendarSignature: () => ({}),
     journalSignature: () => ({}),

@@ -202,7 +202,7 @@ test('class preview updates draft without writing and retains the saved decision
 test('diagnostics reads scoped evidence and does not turn queued messages into delivery proof', async () => {
   const doc=document(), host=new Element('section'), calls=[];
   const ui=mount({document:doc, host, getStudio:()=>10, request:async (...args)=>{calls.push(args);return {
-    studio_id:10,server_now:'2026-12-12T12:00:00Z',timezone:'Asia/Jerusalem',poll:{status:'ok',watching:1},channels:['discord'],waiting:[],
+    studio_id:10,server_now:'2026-12-12T12:00:00Z',timezone:'Asia/Jerusalem',poll:{status:'ok',watching:1},channels:['discord'],waiting:[{schedule_id:701,category_name:'Movement',date:'2026-12-12',position:3,policy:{mode:'notify',min_hours_before:4}}],
     notices:[{event_id:'42',event_kind:'reminder',state:'submitted',duplicates:2,discord:[]}]
   };}});
   await host.children[2].children[4].onclick();
@@ -210,5 +210,13 @@ test('diagnostics reads scoped evidence and does not turn queued messages into d
   const copies=descend(doc.body).map(n=>n.textContent).join('\n');
   assert.match(copies,/אין עדיין קבלת מסירה מקושרת/);
   assert.match(copies,/2 ניסיונות כפולים נחסמו/);
+  assert.match(copies,/בהמתנה · מקום 3/);
   ui.close();
+});
+
+test('waitlist label renders only a verified positive integer, including first place',()=>{
+ const {waitlistLabel}=require('../frontend/native-features.js');
+ assert.equal(waitlistLabel(1),'בהמתנה · מקום 1');
+ assert.equal(waitlistLabel(3),'בהמתנה · מקום 3');
+ for(const value of [null,undefined,0,-1,NaN,Infinity,true,'3',{}]) assert.equal(waitlistLabel(value),'בהמתנה');
 });

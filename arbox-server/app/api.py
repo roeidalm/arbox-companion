@@ -1972,12 +1972,22 @@ async def reconcile_uncertain_booking(request: Request, schedule_id: int, body: 
         booked = current.get('user_booked') is not None or current.get('user_in_standby') is not None
         key = s.rules_engine.membership_policy.key(0) + ':uncertain'
         pending = await s.store.get_meta(key) or {}
-        if booked or body.confirm_not_booked:
+        resolved = None
+        if str(schedule_id) not in pending:
+            resolved = await s.store.get_meta(s.rules_engine.membership_policy.key(0)
+                        + ':uncertain_resolved:' + str(schedule_id))
+        if booked or body.confirm_not_booked or resolved:
             pending.pop(str(schedule_id), None)
             await s.store.set_meta(key, pending)
             await s.rules_engine.reconcile_planned_quota()
             await s.rules_engine.schedule_openings()
-            return {'ok': True, 'quota_note': 'ההרשמה נמצאה' if booked else 'ההשהיה הוסרה. התכנון ייבדק שוב לפי ההתאמה והמכסה'}
+            if booked:
+                note = 'ההרשמה נמצאה'
+            elif resolved:
+                note = 'הבדיקה הושלמה — לא נמצאה הרשמה או חיוב, והשריון במכסה שוחרר'
+            else:
+                note = 'ההשהיה הוסרה. התכנון ייבדק שוב לפי ההתאמה והמכסה'
+            return {'ok': True, 'quota_note': note}
         return {'ok': True, 'quota_note': 'לא נמצאה הרשמה בסנכרון. ההשהיה נשארה עד שתאשרו שבדקתם גם בארבוקס'}
 
 

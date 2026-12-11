@@ -14,8 +14,12 @@ FROM python:3.15-alpine@sha256:bbd1ee7fbacaa4773bb3043ab007801c98685f4b0098083e7
 # Tests have their own fully hashed dependency graph. This stage is disposable:
 # pytest, httpx2 and their transitive dependencies are never inherited by the
 # runtime stage below and therefore can never inflate the published image.
-COPY requirements-test.txt requirements-test.lock ./
-RUN pip install --no-cache-dir --require-hashes -r requirements-test.lock
+COPY requirements.txt requirements.lock requirements-test.lock ./
+# Both locks must agree, so tests exercise the runtime dependency versions.
+# The offline input check then fails if a requested pin is absent from them.
+RUN pip install --no-cache-dir --only-binary=:all: --require-hashes \
+    -r requirements.lock -r requirements-test.lock \
+ && pip install --no-cache-dir --no-index --no-deps -r requirements.txt
 
 WORKDIR /srv/arbox-server
 COPY app ./app
@@ -39,17 +43,21 @@ FROM python:3.15-alpine@sha256:bbd1ee7fbacaa4773bb3043ab007801c98685f4b0098083e7
 # different code with no diff in this repo. --require-hashes also means a
 # tampered or re-uploaded wheel fails the build instead of shipping.
 # Regenerate with:
-#   docker run --rm -v "$PWD":/w -w /w python:3.14-slim \
+#   docker run --rm -v "$PWD":/w -w /w python:3.15-alpine \
 #     sh -c 'pip install -q pip-tools && pip-compile --generate-hashes \
-#            --strip-extras -o requirements.lock requirements.txt'
+#            --strip-extras -o requirements.lock requirements.txt && \
+#            pip-compile --generate-hashes --strip-extras \
+#            --constraint=requirements.lock -o requirements-test.lock requirements-test.txt'
 #
 # pip and its friends are then removed. Nothing in this image installs
 # software, and an installer left lying around is only useful to someone who
 # should not be here.
 COPY requirements.txt requirements.lock ./
-RUN pip install --no-cache-dir --require-hashes -r requirements.lock \
+RUN pip install --no-cache-dir --only-binary=:all: --require-hashes \
+    -r requirements.lock \
+ && pip install --no-cache-dir --no-index --no-deps -r requirements.txt \
  && (pip uninstall --yes pip setuptools wheel 2>/dev/null || true) \
- && rm -rf /root/.cache /usr/local/lib/python3.14/ensurepip
+ && rm -rf /root/.cache /usr/local/lib/python*/ensurepip
 
 WORKDIR /srv/arbox-server
 COPY app ./app

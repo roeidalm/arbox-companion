@@ -3,6 +3,12 @@
 This file describes user-facing changes. Published artifacts and generated commit
 lists are available in [GitHub Releases](https://github.com/roeidalm/arbox-companion/releases).
 
+## 1.65.5
+
+- Update Python to 3.15 and refresh the fully hashed server and test dependencies, including FastAPI, Uvicorn, aiohttp and timezone data. Resolve test dependencies against the runtime lock so validation uses the shipped versions.
+- Make builds reject stale input pins and dependency versions without compatible binary wheels. Remove bundled installers independently of the Python minor version.
+- Teach Renovate to regenerate both dependency locks within the single grouped update PR instead of changing only the input requirements.
+
 ## 1.65.4
 
 - Check cancellation conditions before the single confirmation in the website and Home Assistant. Include the late-entry warning there, carry the approved booking ID to the write, and reject changed booking identities or a newly crossed cancellation deadline.

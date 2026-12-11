@@ -8,7 +8,7 @@ import {calendarLinks} from './session-calendar.js?v=1';
 import {filterPicker, workoutSummary} from './filter-picker.js?v=2';
 import './attendees.js?v=4';
 import './cancel-confirmation.js?v=1';
-import './native-features.js?v=3';
+import './native-features.js?v=4';
 
 const TABS = [
   ["overview", "◈", "סקירה"],
@@ -492,6 +492,14 @@ export class ArboxAppPanel extends HTMLElement {
     ]
       .filter(Boolean)
       .join(" · ");
+    const dialogScope = JSON.stringify([this._entry.entry_id, this.context().studio_id,
+      this._tab, this.canWrite()]);
+    const nativeDialogs = [this._nativeFeatures, this._standbyPolicy];
+    // Polls still refresh data, but must not remount the dialog's owner and
+    // discard a draft. Account, studio, view or permission changes close it.
+    if (this._nativeDialogScope === dialogScope && nativeDialogs.some(ui => ui?.isOpen())) return;
+    if (this._nativeDialogScope !== dialogScope) nativeDialogs.forEach(ui => ui?.close());
+    this._nativeDialogScope = dialogScope;
     if (this._inlineEditor?.isConnected) {
       const draft = this._inlineContext;
       if (draft?.entry === this._entry.entry_id && draft?.studio === this.context().studio_id && draft?.tab === this._tab && this.canWrite()) return;

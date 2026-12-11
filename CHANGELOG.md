@@ -3,6 +3,11 @@
 This file describes user-facing changes. Published artifacts and generated commit
 lists are available in [GitHub Releases](https://github.com/roeidalm/arbox-companion/releases).
 
+## 1.69.1
+
+- Keep Home Assistant's studio, shop, inbox and waitlist dialogs open during background polling, preserving unsaved mode and hour choices. Close them when the account, studio, view or action permission changes.
+- Integration 3.9.1 refreshes the panel module URL so existing browsers load the updated frontend. Bootstrap HA before validation imports in the test harness for compatibility with HA 2026.12.
+
 ## 1.69.0
 
 - Set waitlist approval separately for each class occurrence from the schedule or My classes, with an explicit option to follow the studio default. Class choices override the default, and returning to inheritance follows later studio changes.

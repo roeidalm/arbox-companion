@@ -26,6 +26,7 @@ test('per-class selector offers inheritance and writes only the occurrence path 
   const ui = openStandbyPolicy({document: doc, session: {schedule_id: 701}, getStudio: () => 10,
     request: async (path, studio, options) => {calls.push({path, studio, options}); return classView();}});
   await ui.ready;
+  assert.equal(ui.isOpen(), true);
   const nodes = descend(doc.body), radios = nodes.filter(n => n.type === 'radio');
   assert.equal(radios.length, 4); assert.equal(radios[0].value, 'inherit'); assert.equal(radios[0].checked, true);
   const form = nodes.find(n => n.tagName === 'form'), hours = nodes.find(n => n.type === 'number');
@@ -37,6 +38,7 @@ test('per-class selector offers inheritance and writes only the occurrence path 
   await form.onsubmit({preventDefault() {}});
   assert.deepEqual(JSON.parse(calls[2].options.body), {mode: 'inherit', occurrence_token: 'current-details'});
   assert.ok(calls.every(c => c.path === '/api/schedule/701/standby-policy'));
+  ui.close(); assert.equal(ui.isOpen(), false);
 });
 
 test('class choices cannot render after a studio switch or for a mismatched occurrence', async () => {

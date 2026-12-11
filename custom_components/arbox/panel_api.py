@@ -25,6 +25,11 @@ READS = {
     "calendar_export": ("/calendar/export", {"schedule_id"}),
     "attendees": ("/schedule/{id}/attendees", {"schedule_id", "studio_id"}),
     "cancellation_preview": ("/schedule/{id}/cancellation", {"schedule_id", "studio_id"}),
+    "registration_options": ("/schedule/{id}/registration-options", {"schedule_id", "studio_id"}),
+    "community_friends": ("/community/friends", {"query", "studio_id"}),
+    "community_notifications": ("/community/notifications", {"studio_id"}),
+    "community_shop": ("/community/shop", {"studio_id"}),
+    "community_shop_detail": ("/community/shop/{id}", {"product_id", "studio_id"}),
 }
 # Method, path, path identifier, permitted JSON fields. Identifiers must be integers.
 ACTIONS = {
@@ -36,6 +41,8 @@ ACTIONS = {
     "planning_reconcile": ("POST", "/planning/{id}/reconcile", "schedule_id", {"confirm_not_booked"}),
     "membership_policy_save": ("PUT", "/membership-policies/{id}", "membership_id", {"category_ids", "limits", "fingerprint"}),
     "book": ("POST", "/book", None, {"schedule_id", "membership_user_id"}),
+    "single_class": ("POST", "/schedule/{id}/single-class", "schedule_id", {"token"}),
+    "friend_action": ("POST", "/community/friends/{id}", "user_id", {"action"}),
     "standby": ("POST", "/standby", None, {"schedule_id", "membership_user_id"}),
     "cancel": ("POST", "/cancel", None, {"schedule_id", "booking_id", "late_cancel", "reason_code", "reason_text"}),
     "refresh": ("POST", "/refresh", None, set()),
@@ -154,12 +161,21 @@ async def ws_read(hass, connection, msg):
                 or any(type(value) not in (str, bool, int) for value in params.values())):
             raise PanelError("invalid_input", "פרמטרים לא תקינים")
         expected_studio = None
-        if msg["resource"] in ("attendees", "cancellation_preview"):
+        if msg["resource"] in ("attendees", "cancellation_preview", "registration_options"):
             if any(type(params.get(key)) is not int or params[key] < 1
                    for key in ("schedule_id", "studio_id")):
                 raise PanelError("invalid_input", "מזהה אימון או סטודיו לא תקין")
             path = path.format(id=params.pop("schedule_id"))
             expected_studio = params.pop("studio_id")
+        elif msg["resource"].startswith("community_"):
+            expected_studio = params.pop("studio_id", None)
+            if type(expected_studio) is not int or expected_studio < 1:
+                raise PanelError("invalid_input", "מזהה סטודיו לא תקין")
+            if msg["resource"] == "community_shop_detail":
+                product_id = params.pop("product_id", None)
+                if type(product_id) is not int or product_id < 1:
+                    raise PanelError("invalid_input", "מזהה מוצר לא תקין")
+                path = path.format(id=product_id)
         context = await coalesced(hass, (msg["entry_id"], id(coordinator), "context"),
                                   lambda: request(coordinator, "GET", "/panel/context"))
         if not isinstance(context, dict) or not context.get("studio_id"):

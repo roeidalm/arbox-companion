@@ -22,6 +22,7 @@ from fastapi.responses import FileResponse, PlainTextResponse
 from fastapi.staticfiles import StaticFiles
 
 from .api import router
+from .native_features import router as native_features_router
 from .google_calendar import GoogleCalendar
 from .google_calendar_api import router as google_router, HideOAuthQuery
 from .feedback_form import router as feedback_router
@@ -217,6 +218,8 @@ async def lifespan(app: FastAPI):
     # fast standby watch: no-ops instantly unless a waitlist spot is held
     scheduler.add_job(in_studios(rules_engine.standby_watch_tick), IntervalTrigger(minutes=5))
     scheduler.add_job(in_studios(rules_engine.studio_messages_tick), IntervalTrigger(hours=1))
+    scheduler.add_job(in_studios(rules_engine.upstream_notifications_tick), IntervalTrigger(minutes=5),
+                      id="upstream_notifications")
     # no-ops instantly unless a pre-class reminder is configured
     scheduler.add_job(in_studios(rules_engine.class_reminder_tick), IntervalTrigger(minutes=5))
     # Local-only check: one-minute cadence makes the yes/no question land
@@ -323,6 +326,7 @@ from .view_api import router as view_router, admin as view_admin
 app.include_router(view_router)
 app.include_router(view_admin)
 app.include_router(router)
+app.include_router(native_features_router)
 app.include_router(google_router)
 logging.getLogger("uvicorn.access").addFilter(HideOAuthQuery())
 

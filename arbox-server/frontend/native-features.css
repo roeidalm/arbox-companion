@@ -1,0 +1,15 @@
+.native-dialog { box-sizing:border-box; width:min(92vw,36rem); max-width:calc(100vw - 2rem); max-height:85dvh; padding:1.25rem; border-radius:16px; overflow:auto; }
+.native-dialog h2 { margin-top:0; font-size:1.25rem; }
+.native-option { display:flex; gap:.75rem; align-items:center; padding:1rem; border:1px solid #8884; border-radius:12px; margin-block:.75rem; }
+.native-option input { width:auto; flex:none; }
+.native-option strong,.native-option small { display:block; }
+.native-option span { min-width:0; overflow-wrap:anywhere; }
+.native-item { padding:1rem 0; border-bottom:1px solid #8884; }
+.native-item p { white-space:pre-wrap; overflow-wrap:anywhere; }
+.native-item button { margin-inline-end:.5rem; }
+.native-shop-link,.native-read-state { display:block; margin-block:.5rem; }
+.native-shop-link { color:var(--ink,var(--text)); font-weight:600; text-underline-offset:.2em; }
+.native-shop-group { margin-top:1rem; overflow-wrap:anywhere; }
+.native-shop-group h3 { font-size:1.1rem; margin-bottom:0; }
+.native-shop-group summary { cursor:pointer; font-weight:600; padding-block:.75rem; }
+.native-shop-group ul { padding-inline-start:1.25rem; }

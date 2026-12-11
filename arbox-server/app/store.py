@@ -37,6 +37,7 @@ CREATE TABLE IF NOT EXISTS sessions (
     booking_option    TEXT,
     user_booked       INTEGER,             -- schedule_user_id when booked
     membership_user_id INTEGER,            -- membership used for this booking
+    entry_cost        INTEGER,            -- 0 only after a confirmed zero-price payForSlot receipt
     user_in_standby   INTEGER,             -- standby record id when waitlisted
     stand_by_position INTEGER,
     registration_opens TEXT,               -- ISO datetime, from enable_registration_time
@@ -284,6 +285,7 @@ SESSION_COLS = [
     "series_id", "max_users",
     "free", "registered", "stand_by", "booking_option", "user_booked",
     "membership_user_id",
+    "entry_cost",
     "user_in_standby", "stand_by_position", "registration_opens",
     "advance_hours", "block_hours", "cancel_hours", "raw_json",
 ]
@@ -372,6 +374,7 @@ def flatten_session(s: dict, extra_advance_hours: int = 0,
         "booking_option": s.get("booking_option"),
         "user_booked": s.get("user_booked"),
         "membership_user_id": membership_user_id,
+        "entry_cost": 0 if s.get("_confirmed_entry_cost") == 0 and type(s.get("_confirmed_entry_cost")) is int else None,
         "user_in_standby": s.get("user_in_standby"),
         "stand_by_position": s.get("stand_by_position"),
         "registration_opens": reg_opens,
@@ -440,6 +443,8 @@ class Store:
              "ALTER TABLE sessions ADD COLUMN cancel_hours INTEGER"),
             ("sessions", "membership_user_id",
              "ALTER TABLE sessions ADD COLUMN membership_user_id INTEGER"),
+            ("sessions", "entry_cost",
+             "ALTER TABLE sessions ADD COLUMN entry_cost INTEGER"),
             ("sessions", "box_id",
              "ALTER TABLE sessions ADD COLUMN box_id INTEGER"),
             ("rules", "box_id",
@@ -642,7 +647,10 @@ class Store:
              "(excluded.user_booked IS NULL OR excluded.user_booked=sessions.user_booked) "
              "AND (excluded.user_in_standby IS NULL OR excluded.user_in_standby=sessions.user_in_standby) "
              "THEN sessions.membership_user_id END)" if c == "membership_user_id"
-             else f"{c}=excluded.{c}")
+             else "entry_cost=COALESCE(excluded.entry_cost,CASE WHEN "
+                  "excluded.box_id=sessions.box_id AND excluded.user_booked IS NOT NULL "
+                  "AND excluded.user_booked=sessions.user_booked THEN sessions.entry_cost END)"
+                  if c == "entry_cost" else f"{c}=excluded.{c}")
             for c in SESSION_COLS if c != "schedule_id"
         )
         # first_seen is set here and never in the UPDATE arm: it records when
@@ -929,7 +937,14 @@ class Store:
         """
         cur = await self.db.execute(
             "SELECT s.schedule_id,s.date,s.start_time,s.user_booked,"
-            "s.user_in_standby,s.membership_user_id,o.status "
+            "s.user_in_standby,s.membership_user_id,o.status,"
+            "CASE WHEN o.status='cancelled_late' AND (SELECT e.counts_entry FROM training_events e "
+            "WHERE e.schedule_id=s.schedule_id AND e.event_type='cancelled_late' "
+            "ORDER BY e.id DESC LIMIT 1)=0 THEN 0 ELSE COALESCE(s.entry_cost,"
+            "(SELECT CASE WHEN e.counts_entry=0 THEN 0 END FROM training_events e "
+            "WHERE e.schedule_id=s.schedule_id AND e.event_type IN ('booked','rebooked') "
+            "AND (s.user_booked IS NULL OR e.booking_id=s.user_booked) "
+            "ORDER BY e.id DESC LIMIT 1)) END AS entry_cost "
             "FROM sessions s LEFT JOIN training_outcomes o "
             "ON o.schedule_id=s.schedule_id WHERE s.date>=? AND s.date<=? "
             "AND (? IS NULL OR s.box_id=?) "
@@ -1108,12 +1123,17 @@ class Store:
                 requested = {'reason_code': prior.get('reason_code'),
                              'reason_text': prior.get('reason_text')}
         await self.db.execute("UPDATE sessions SET user_booked=NULL WHERE schedule_id=?", (sid,))
+        cur = await self.db.execute(
+            "SELECT counts_entry FROM training_events WHERE schedule_id=? AND booking_id=? "
+            "AND event_type IN ('booked','rebooked') ORDER BY id DESC LIMIT 1", (sid, booking_id))
+        booking_receipt = await cur.fetchone()
+        free = booking_receipt is not None and booking_receipt['counts_entry'] == 0
         await self.set_training_outcome(
             sid, 'cancelled_late' if confirmed_late else 'cancelled_unknown',
             'external_requested' if requested else 'external_sync',
             requested.get('reason_code') or (prior or {}).get('reason_code'),
             requested.get('reason_text') or (prior or {}).get('reason_text'),
-            booking_id=booking_id, counts_entry=True if confirmed_late else None)
+            booking_id=booking_id, counts_entry=False if free else True if confirmed_late else None)
         await self.expire_prompts(sid, ('attendance', 'attendance_reason'))
         await self.log_event('warn', 'booking',
             'זוהה ביטול מאוחר ב־Arbox' if confirmed_late else 'הרשמה נעלמה — נדרש בירור',
@@ -1490,6 +1510,7 @@ class Store:
         await self._insert_training_event(
             schedule_id, event_type, source, booking_id=booking_id,
             membership_user_id=membership_user_id,
+            counts_entry=False if session.get("entry_cost") == 0 else None,
             snapshot=session,
         )
         if was_cancelled:

@@ -168,6 +168,7 @@ async function loadStudioSwitch({useDefault = false} = {}) {
     select.onchange = async () => {
       const previous = state.selectedStudioId;
       attendees.close();
+      state.nativeFeatures?.close();
       select.disabled = true;
       try {
         await api("/api/studios/select", {
@@ -533,6 +534,7 @@ function initScheduleFromURL(restoreDate = false) {
 
 function showView(name, push = true) {
   attendees.close();
+  state.nativeFeatures?.close();
   state.view = name;
   $$(".view").forEach((v) => { v.hidden = true; });
   $(`#view-${name}`).hidden = false;
@@ -1159,6 +1161,7 @@ function statusBadge(s) {
   } else if (s.booking_option === "insertStandby") {
     b.classList.add("full"); b.textContent = "מלא";
   } else return null;
+  if (s.entry_cost === 0) b.textContent += ' · ללא ניקוב';
   return b;
 }
 
@@ -1228,7 +1231,14 @@ async function doAction(kind, s, btn, lateCancel = false, cancelReason = null) {
   const when = `${s.category_name || "שיעור"} · ${s.date} ${s.start_time}`;
   btn.disabled = true;
   try {
-    let preview;
+    let preview, registration;
+    if (kind === 'book') {
+      registration = await ArboxNative.chooseRegistration({document, session: s, studio,
+        membershipLabel: membershipName(state.membershipOverrides.get(s.schedule_id) || defaultMembershipForSession(s)?.id),
+        getStudio: () => state.selectedStudioId,
+        request: (path, selected) => api(path, {headers: {'X-Arbox-Studio-Id': String(selected)}})});
+      if (!registration) return;
+    }
     if (kind === 'cancel') {
       cancelReason ||= await chooseReason(
         s.booking_option === 'cancelWaitList' ? 'למה לצאת מרשימת ההמתנה?' : 'למה לבטל?',
@@ -1240,7 +1250,8 @@ async function doAction(kind, s, btn, lateCancel = false, cancelReason = null) {
       if (studio !== state.selectedStudioId) throw new Error('הסטודיו השתנה. פתחו את האימון מחדש');
       if (!confirm(ArboxCancellation.message(s, preview))) return;
       lateCancel = preview.late_cancel;
-    } else if (!confirm(`${kind === 'book' ? 'להזמין' : 'להיכנס להמתנה'} — ${when}?`)) return;
+    } else if (!confirm(`${kind === 'book' ? 'להזמין' : 'להיכנס להמתנה'} — ${when}?` +
+      (registration?.kind === 'single_class' ? '\nרכישה בודדת ב־0 ₪, ללא ניקוב מהמנוי.' : ''))) return;
     if (studio !== state.selectedStudioId) throw new Error('הסטודיו השתנה. פתחו את האימון מחדש');
     const body = { schedule_id: s.schedule_id };
     if (kind !== "cancel" && state.membershipOverrides.has(s.schedule_id)) {
@@ -1251,9 +1262,13 @@ async function doAction(kind, s, btn, lateCancel = false, cancelReason = null) {
       body.booking_id = preview.booking_id;
       Object.assign(body, cancelReason);
     }
-    const res = await api(`/api/${kind}`, { method: "POST", body: JSON.stringify(body),
+    const singleClass = registration?.kind === 'single_class';
+    const res = await api(singleClass ? `/api/schedule/${s.schedule_id}/single-class` : `/api/${kind}`, {
+      method: "POST", body: JSON.stringify(singleClass ? {token: registration.token} : body),
       headers: {'X-Arbox-Studio-Id': String(studio)} });
-    if (res && res.calendar_url) {
+    if (singleClass) {
+      toastCalendar('נרשמת ב־0 ₪ ✓ · ללא ניקוב מהמנוי', res.calendar_url, res.google_url);
+    } else if (res && res.calendar_url) {
       toastCalendar("הוזמן ✓" + (res.quota_note ? ` · ⚠️ ${res.quota_note}` : ""),
                     res.calendar_url, res.google_url);
     } else {
@@ -1539,7 +1554,7 @@ async function renderMineData(data, studio, quotaLoad) {
       }
     }
     const assigned = s.planning?.membership_user_id ?? s.membership_user_id;
-    if (assigned) { const membership = document.createElement('small'); membership.className = 'mine-membership'; membership.textContent = membershipName(assigned); grow.append(membership); }
+    if (s.entry_cost === 0 || assigned) { const membership = document.createElement('small'); membership.className = 'mine-membership'; membership.textContent = s.entry_cost === 0 ? 'שיעור בודד · ללא ניקוב' : membershipName(assigned); grow.append(membership); }
     if (s.planning?.state === 'uncertain') {
       const studio = state.selectedStudioId;
       for (const [label, confirm_not_booked] of [['בדיקת מצב ההזמנה',false],['בדקתי בארבוקס: האימון לא מוזמן',true]]) {
@@ -3167,6 +3182,7 @@ function renderStudioPreferences(data, host) {
   host.replaceChildren();
   StudioManagement.mount(host, data, api, async () => {
     attendees.close();
+    state.nativeFeatures?.close();
     state.memberships = [];
     state.membershipOverrides.clear();
     state.watchlist.clear();
@@ -3465,6 +3481,7 @@ async function loadSettings() {
     return;
   }
   $("#tgEnabled").checked = s.telegram.enabled;
+  $('#upstreamNotificationsEnabled').checked = s.upstream_notifications_enabled === true;
   $("#tgToken").value = s.telegram.bot_token;
   $("#tgChat").value = s.telegram.chat_id;
   $("#discordEnabled").checked = s.discord.enabled;
@@ -3477,6 +3494,10 @@ async function loadSettings() {
   $('#discordGuild').value = s.discord.guild_id || '';
   $('#discordChannel').value = s.discord.channel_id || '';
   renderNotificationRoutes(s);
+  state.nativeFeatures?.close();
+  state.nativeFeatures = ArboxNative.mount({document, host: $('#nativeFeatures'), getStudio: () => state.selectedStudioId,
+    request: (path, studio, options = {}) => api(path, {...options, headers: {'X-Arbox-Studio-Id': String(studio)}}),
+    confirm: message => confirm(message), toast});
   $('#discordUser').value = s.discord.allowed_user_id || '';
   $("#discordLogLevel").value = s.discord.log_level || 'error';
   $("#journalDiscord").checked = (s.discord.kinds || []).includes('journal');
@@ -3610,6 +3631,7 @@ async function saveSettings() {
       method: "POST",
       body: JSON.stringify({
         timezone: $("#timezone").value,
+        upstream_notifications_enabled: $('#upstreamNotificationsEnabled').checked,
         blocked_categories: state.blocked,
         retention: {
           attended_days: Number($("#retAttended").value) || 365,

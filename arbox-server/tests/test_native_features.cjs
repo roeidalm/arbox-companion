@@ -1,0 +1,111 @@
+const test = require('node:test'), assert = require('node:assert/strict');
+const {validOffer, chooseRegistration, mount} = require('../frontend/native-features.js');
+class Element {
+  constructor(tag) { this.tagName = tag; this.children = []; this.events = {}; this.attributes = {}; this.textContent = ''; this.checked = false; }
+  append(...children) { this.children.push(...children); }
+  replaceChildren(...children) { this.children = children; }
+  setAttribute(name, value) { this.attributes[name] = value; }
+  addEventListener(name, run) { this.events[name] = run; }
+  showModal() { this.open = true; }
+  close() { this.open = false; this.events.close?.(); }
+  remove() { this.removed = true; }
+}
+const document = () => ({body: new Element('body'), createElement: tag => new Element(tag)});
+const descend = node => [node, ...(node.children || []).filter(n => typeof n === 'object').flatMap(descend)];
+const offer = () => ({kind: 'single_class', name: 'שלם על Movement', price: 0, available: true, token: 'x'.repeat(32)});
+const response = () => ({studio_id: 10, schedule_id: 701, options: [offer()]});
+const deferred = () => {let resolve; const promise = new Promise(r => resolve = r); return {promise, resolve};};
+
+test('only explicit zero-price server tokens can enable a single-class choice', () => {
+  assert.equal(validOffer(offer()), true);
+  for (const patch of [{price: 1}, {price: null}, {price: ''}, {price: false}, {token: ''}, {available: false}, {kind: 'membership'}])
+    assert.equal(validOffer({...offer(), ...patch}), false);
+});
+test('zero-price registration requires a deliberate radio choice and confirmation', async () => {
+  const doc = document();
+  const pending = chooseRegistration({document: doc, session: {schedule_id: 701}, studio: 10,
+    getStudio: () => 10, request: async () => response()});
+  await Promise.resolve();
+  const dialog = doc.body.children[0], radios = descend(dialog).filter(n => n.tagName === 'input');
+  assert.equal(radios[0].checked, true); assert.equal(radios[1].checked, false);
+  radios[0].checked = false; radios[1].checked = true;
+  dialog.returnValue = 'confirm'; dialog.close();
+  assert.deepEqual(await pending, {kind: 'single_class', token: offer().token});
+  assert.equal(dialog.removed, true);
+});
+test('closing or switching studio never returns a usable purchase token', async () => {
+  for (const switchStudio of [false, true]) {
+    const doc = document(); let studio = 10;
+    const pending = chooseRegistration({document: doc, session: {schedule_id: 701}, studio,
+      getStudio: () => studio, request: async () => response()});
+    await Promise.resolve();
+    const dialog = doc.body.children[0];
+    if (switchStudio) {studio = 20; dialog.returnValue = 'confirm';}
+    dialog.close(); assert.equal(await pending, null);
+  }
+});
+test('mismatched or late studio responses cannot open a chooser', async () => {
+  const doc = document(), data = deferred(); let studio = 10;
+  const pending = chooseRegistration({document: doc, session: {schedule_id: 701}, studio,
+    getStudio: () => studio, request: () => data.promise});
+  studio = 20; data.resolve(response());
+  await assert.rejects(pending, /הסטודיו השתנה/); assert.equal(doc.body.children.length, 0);
+});
+test('friend names render as text and HA view-only users receive no action controls', async () => {
+  const doc = document(), shadow = new Element('shadow-root'), host = new Element('section');
+  const name = '<img src=x onerror=alert(1)>';
+  const ui = mount({document: doc, mount: shadow, host, getStudio: () => 10, canWrite: () => false,
+    request: async () => ({studio_id: 10, friends: [{id: 42, name, status: 'none', actions: ['addFriend']}]}),
+    confirm: () => {throw Error('view-only');}, toast: () => {}});
+  await host.children[2].children[0].onclick();
+  const nodes = descend(shadow);
+  assert.equal(nodes.find(n => n.tagName === 'strong').textContent, name);
+  assert.equal(nodes.some(n => n.tagName === 'button' && n.textContent === 'שליחת בקשת חברות'), false);
+  assert.equal(doc.body.children.length, 0);
+  ui.close(); assert.equal(shadow.children[0].removed, true);
+});
+
+test('catalog keeps solo/couple and class-linked options distinct and reads product terms on demand', async () => {
+  const doc = document(), host = new Element('section'), calls = [];
+  const items = [{id: 1, kind: 'plan', name: 'Solo', price: 100, recurring: true},
+    {id: 2, kind: 'plan', name: 'Couple', price: 150},
+    {id: 3, kind: 'trial', name: 'Trial for two', price: 0, requires_class_selection: true}];
+  mount({document: doc, host, getStudio: () => 10, request: async path => {
+    calls.push(path);
+    return path.endsWith('/1') ? {studio_id: 10, item: {...items[0], limitations: [
+      {header: 'Frequency Limitations', values: ['Up to 4 sessions per month']}]}}
+      : {studio_id: 10, items, portal_url: 'https://test.web.arboxapp.com/membership?location=20',
+        product_portal_url: 'https://test.web.arboxapp.com/shop?location=20'};
+  }});
+  await host.children[2].children[2].onclick();
+  let nodes = descend(doc.body);
+  assert.deepEqual(nodes.filter(n => n.tagName === 'a').map(n => new URL(n.href).pathname), ['/membership', '/shop']);
+  assert.deepEqual(nodes.filter(n => n.tagName === 'strong').map(n => n.textContent), ['Solo', 'Couple', 'Trial for two']);
+  assert.equal(nodes.filter(n => n.tagName === 'details').length, 1);
+  assert.equal(nodes.some(n => n.textContent.includes('חיוב מתחדש')), true);
+  await nodes.find(n => n.tagName === 'button' && n.textContent === 'פרטים מלאים מהסטודיו').onclick();
+  assert.deepEqual(calls, ['/api/community/shop', '/api/community/shop/1']);
+  assert.equal(descend(doc.body).find(n => n.tagName === 'li').textContent, 'Up to 4 sessions per month');
+});
+
+test('late product details cannot appear after a studio change', async () => {
+  const doc = document(), host = new Element('section'), data = deferred(); let studio = 10;
+  mount({document: doc, host, getStudio: () => studio, request: async path => path.endsWith('/1') ? data.promise
+    : {studio_id: 10, items: [{id: 1, kind: 'plan', name: 'Solo'}]}});
+  await host.children[2].children[2].onclick();
+  const button = descend(doc.body).find(n => n.tagName === 'button' && n.textContent === 'פרטים מלאים מהסטודיו');
+  const pending = button.onclick(); studio = 20;
+  data.resolve({studio_id: 10, item: {id: 1, description: 'LATE PRIVATE TERMS'}}); await pending;
+  assert.equal(descend(doc.body).some(n => n.textContent === 'LATE PRIVATE TERMS'), false);
+});
+
+test('notification inbox displays only known read state and rejects unsafe portal links', async () => {
+  const doc = document(), host = new Element('section');
+  mount({document: doc, host, getStudio: () => 10, request: async () => ({studio_id: 10,
+    notifications: [{id: '1', title: 'Request', has_read: false}, {id: '2', title: 'Old', has_read: true},
+      {id: '3', title: 'Unknown', has_read: null}], items: [], portal_url: 'https://evil.example/'})});
+  await host.children[2].children[1].onclick();
+  assert.deepEqual(descend(doc.body).filter(n => n.className === 'native-read-state').map(n => n.textContent), ['טרם נקראה', 'נקראה']);
+  await host.children[2].children[2].onclick();
+  assert.equal(descend(doc.body).some(n => n.tagName === 'a'), false);
+});

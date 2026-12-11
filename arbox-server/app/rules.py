@@ -630,6 +630,7 @@ class RulesEngine:
         import time
         async with self._membership_lock:
             members = await self.store.get_meta("memberships") or []
+            histories = {}
             await self.membership_policy.refresh(members, force=force_policy)
             for member in members:
                 key = self.membership_policy.key(member["id"]) + ":history"
@@ -642,6 +643,7 @@ class RulesEngine:
                     groups = await self.client.membership_schedules(member["id"])
                     await self.store.reconcile_membership_history(member["id"], groups)
                     await self.membership_policy.learn_booked_categories(member, groups)
+                    histories[member['id']] = groups
                     evidence["ok"] = True
                     evidence['charges'] = [
                         {'schedule_id': r['id'], 'date': r['date'], 'membership_user_id': member['id'],
@@ -650,15 +652,8 @@ class RulesEngine:
                     evidence.update(ok=False, error=str(err),
                                     pending_since=previous.get("pending_since") or time.time())
                 await self.store.set_meta(key, evidence)
-            # A positive upstream result resolves an interrupted write. Absence
-            # is not proof of rejection and never automatically permits a retry.
-            key = self.membership_policy.key(0) + ":uncertain"
-            pending = await self.store.get_meta(key) or {}
-            for sid in list(pending):
-                session = await self.store.get_session(int(sid)) or {}
-                if session.get("user_booked") is not None or session.get("user_in_standby") is not None:
-                    pending.pop(sid)
-            await self.store.set_meta(key, pending)
+            from .uncertain_bookings import reconcile
+            await reconcile(self, histories, now=datetime.now())
 
     async def refresh_pending_evidence(self) -> None:
         """Retry pending reads without submitting any bookings."""
@@ -666,9 +661,11 @@ class RulesEngine:
             members = await self.store.get_meta("memberships") or []
             pending = [m for m in members if
                        (await self.store.get_meta(self.membership_policy.key(m['id']) + ':history') or {}).get('pending_since')]
-            if pending:
+            uncertain = await self.store.get_meta(self.membership_policy.key(0) + ':uncertain') or {}
+            if pending or uncertain:
                 try:
-                    await self.syncer.refresh_membership()
+                    if pending:
+                        await self.syncer.refresh_membership()
                     await self.refresh_planning_evidence()
                 except Exception as err:
                     _LOGGER.warning("Pending evidence refresh failed: %s", err)
@@ -781,6 +778,7 @@ class RulesEngine:
                 recent += 1
                 pending[str(session["schedule_id"])] = {
                     "membership_user_id": member["id"], "action": "preflight",
+                    "at": datetime.now().isoformat(),
                     "session": {k: v for k, v in session.items() if k != 'raw_json'}}
                 await self.store.set_meta(pending_key, pending)
                 try:

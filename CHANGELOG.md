@@ -3,6 +3,12 @@
 This file describes user-facing changes. Published artifacts and generated commit
 lists are available in [GitHub Releases](https://github.com/roeidalm/arbox-companion/releases).
 
+## 1.69.2
+
+- Release a stuck registration hold only after both the class and attempt are at least a day old, two scoped calendar reads explicitly show no booking or waitlist, and fresh membership histories show no registration or late charge. Keep incomplete, changed or conflicting evidence unresolved.
+- Recheck interrupted attempts on the existing five-minute read-only cycle. Record the verified resolution, close only the old occurrence and retain a terminal marker so it cannot be retried automatically. Future plans regain the released capacity without changing membership limits or confirmed usage.
+- Report an automatically verified resolution correctly from the existing registration-check action, without asking for an additional manual confirmation or sending a new push notification.
+
 ## 1.69.1
 
 - Keep Home Assistant's studio, shop, inbox and waitlist dialogs open during background polling, preserving unsaved mode and hour choices. Close them when the account, studio, view or action permission changes.

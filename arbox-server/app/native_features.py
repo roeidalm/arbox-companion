@@ -270,7 +270,9 @@ def notifications(data):
         for row in values if isinstance(values, list) else [values]:
             if not isinstance(row, dict) or type(row.get("id")) not in (int, str):
                 continue
-            if flag(row.get("removed")) is True or row.get("deleted_at") or row.get("feeds_deleted_at"):
+            # Home-feed card removal is independent of messagesCenter history.
+            # Personal reminders can have feeds_deleted_at at creation time.
+            if flag(row.get("removed")) is True or row.get("deleted_at"):
                 continue
             action = row.get("action") or kind
             if not isinstance(action, str):

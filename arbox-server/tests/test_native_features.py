@@ -277,7 +277,8 @@ def test_live_inbox_wrapper_flags_and_deleted_rows():
         {'id': 6, 'action': 'friendRequest', 'has_read': '1'},
     ]})
     assert [(r['id'], r['kind'], r['has_read']) for r in rows] == [
-        ('1', 'friendRequest', False), ('2', 'boxMessage', True), ('6', 'friendRequest', None)]
+        ('1', 'friendRequest', False), ('2', 'boxMessage', True),
+        ('5', 'boxMessage', None), ('6', 'friendRequest', None)]
 
 
 def test_official_shop_handoff_requires_returned_studio_and_location_and_cannot_leak_credentials():

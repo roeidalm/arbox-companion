@@ -33,6 +33,7 @@ fixture.community_notifications = fixture['community/notifications'] = {studio_i
  notifications:[{id:'1',title:'בקשת חברות',message:'בקשה חדשה לדוגמה',has_read:false},
  {id:'2',title:'הודעה מהסטודיו',message:'עדכון לדוגמה',has_read:true}]};
 fixture.community_standby_policy = fixture['standby-policy'] = {studio_id:8, policy:{mode:'notify',min_hours_before:4}};
+fixture.class_standby_policy = fixture[`schedule/${rows[7].schedule_id}/standby-policy`] = {studio_id:8, schedule_id:rows[7].schedule_id, session:rows[7], occurrence_token:'synthetic-details', source:'studio', policy:null, studio_policy:{mode:'notify',min_hours_before:4}, effective_policy:{mode:'notify',min_hours_before:4}};
 const harness=`<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>body{margin:0}arbox-app-panel{display:block}</style><script type="module">import '/arbox_frontend/app-panel.js';const fixture=${JSON.stringify(fixture)},context=${JSON.stringify(context)};window.writes=[];window.fixture=fixture;const p=document.createElement('arbox-app-panel');window.panel=p;p.panel={config:{}};p.hass={connected:true,themes:{darkMode:true},callWS:async msg=>{if(msg.type==='arbox/panel/entries')return {entries:[{entry_id:'demo',title:'סטודיו בדיקה',can_write:true}]};if(msg.type==='arbox/panel/action'){window.writes.push(msg);if(msg.action==='planning_membership_options')return {data:{category_name:'Movement',memberships:fixture.summary.memberships,options:fixture.summary.memberships.map((m,i)=>({id:m.id,name:m.plan,available:true,selected:i===0,token:'choice-'+m.id}))}};return {data:{ok:true}};}const key=msg.resource==='membership_policies'?'membership-policies':msg.resource;return {data:fixture[key]||{},context,can_write:true};}};document.body.append(p);p._date='2026-09-13';</script>`;
 const mutations=[];
 const server=http.createServer((req,res)=>{
@@ -64,6 +65,16 @@ const server=http.createServer((req,res)=>{
      await page.screenshot({path:path.join(out,`${mode}-mine-light.png`)});
      await page.evaluate(mode=>{if(mode==='ha')panel.hass={...panel._hass,themes:{darkMode:true}};else document.documentElement.dataset.theme='dark';},mode);
    }
+   await page.getByRole('button',{name:'אישור מקום בהמתנה',exact:true}).first().click();
+   const occurrence=page.getByRole('dialog',{name:'אישור מקום בשיעור הזה',exact:true});
+   await occurrence.getByRole('radio').first().waitFor();
+   assert.equal(await occurrence.getByRole('radio').count(),4);
+   assert.equal(await occurrence.getByRole('radio').first().isChecked(),true);
+   await occurrence.getByRole('radio').nth(3).check();
+   await occurrence.getByRole('spinbutton',{name:'סף שעות לפני השיעור'}).fill('2.5');
+   assert.ok(await occurrence.evaluate(el=>el.scrollWidth-el.clientWidth)<3);
+   await page.screenshot({path:path.join(out,`${mode}-class-waitlist-${width}.png`)});
+   await occurrence.getByRole('button',{name:'סגירה',exact:true}).click();
    await page.getByRole('button',{name:'ניהול מנויים בסטודיו',exact:true}).click();await page.locator('.mu-membership').first().waitFor();
    assert.equal(await page.locator('.mu-membership[open]').count(),0);
    await page.locator('.mu-membership>summary').first().click();

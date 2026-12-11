@@ -50,15 +50,17 @@
   }
 
   function mount({document, host, mount: target = document.body, getStudio, request, confirm, toast, canWrite = () => true}) {
-    host.replaceChildren(element(document, 'h2', 'החשבון באפליקציית הסטודיו'));
-    host.append(element(document, 'p', 'נתונים מהחשבון באפליקציית הסטודיו הנבחרת.', 'hint'));
-    const buttons = element(document, 'div', undefined, 'dialog-actions'); host.append(buttons);
+    const buttons = element(document, 'div', undefined, 'dialog-actions');
+    if (host) {
+      host.replaceChildren(element(document, 'h2', 'החשבון באפליקציית הסטודיו'));
+      host.append(element(document, 'p', 'נתונים מהחשבון באפליקציית הסטודיו הנבחרת.', 'hint'), buttons);
+    }
     let currentDialog = null;
-    async function open(kind) {
+    async function open(kind, session = null) {
       currentDialog?.close();
       const studio = getStudio(), dialog = element(document, 'dialog'); currentDialog = dialog;
       dialog.dir = 'rtl'; dialog.className = 'native-dialog';
-      const titles = {friends: 'חברים', notifications: 'מרכז ההתראות של Arbox', shop: 'החנות של הסטודיו', policy: 'כשמתפנה מקום בהמתנה'};
+      const titles = {friends: 'חברים', notifications: 'מרכז ההתראות של Arbox', shop: 'החנות של הסטודיו', policy: session ? 'אישור מקום בשיעור הזה' : 'כשמתפנה מקום בהמתנה'};
       dialog.setAttribute('aria-label', titles[kind]);
       const heading = element(document, 'h2', titles[kind]), close = element(document, 'button', 'סגירה');
       close.onclick = () => dialog.close();
@@ -66,29 +68,39 @@
       dialog.append(heading, close);
       const current = () => currentDialog === dialog && dialog.open && getStudio() === studio;
       if (kind === 'policy') {
+        const path = session ? `/api/schedule/${session.schedule_id}/standby-policy` : '/api/standby-policy';
+        const describe = value => value.mode === 'notify' ? 'הודעה בלבד' : value.mode === 'always' ? 'אישור אוטומטי בכל זמן' : `אישור אוטומטי לפחות ${value.min_hours_before} שעות לפני`;
+        dialog.append(element(document, 'p', session ? 'הבחירה חלה רק על מועד השיעור הזה.' : 'ברירת המחדל חלה על שיעורים שאין להם בחירה אישית.', 'hint'));
         dialog.append(element(document, 'p', 'מה לעשות כשהסטודיו מציע לך מקום בשיעור שכבר נרשמת להמתנה אליו?', 'hint'), status, content);
         dialog.addEventListener('close', () => {dialog.remove(); if (currentDialog === dialog) currentDialog = null;}, {once: true});
         target.append(dialog); dialog.showModal();
         try {
-          const response = await request('/api/standby-policy', studio);
+          const response = await request(path, studio);
           if (!current()) return;
           if (response.studio_id !== studio) throw Error('הסטודיו השתנה. פתחו את החלון מחדש');
+          if (session && response.schedule_id !== session.schedule_id) throw Error('השיעור השתנה. פתחו את החלון מחדש');
+          if (session) {
+            const details = response.session;
+            content.append(element(document, 'p', `${details.category_name || 'שיעור'} · ${details.date} · ${(details.start_time || '').slice(0,5)}`, 'hint'));
+            if (response.source === 'changed') content.append(element(document, 'p', 'פרטי השיעור השתנו. האישור האוטומטי מושהה עד שתשמרו בחירה למועד המעודכן.', 'hint'));
+          }
           const form = element(document, 'form'), choices = [];
           for (const [mode, title, description] of [
+            ...(session ? [['inherit', 'לפי ברירת המחדל של הסטודיו', describe(response.studio_policy) + ' · יתעדכן עם הגדרות הסטודיו']] : []),
             ['notify', 'הודעה בלבד — אני אאשר', 'לא נאשר את ההצעה עבורך. האישור מתבצע באפליקציית הסטודיו.'],
             ['always', 'אישור אוטומטי בכל זמן', 'כולל הצעות סמוך לשיעור, גם כשביטול עלול לעלות בניקוב.'],
             ['before_cutoff', 'אישור אוטומטי עד סף שעות', 'כשנשאר פחות זמן מהסף שבחרת — הודעה בלבד.'],
           ]) {
             const label = element(document, 'label', undefined, 'native-option'), radio = element(document, 'input');
             radio.type = 'radio'; radio.name = 'standby-policy'; radio.value = mode;
-            radio.checked = response.policy.mode === mode; radio.disabled = !canWrite();
+            radio.checked = (response.policy?.mode || 'inherit') === mode; radio.disabled = !canWrite();
             const copy = element(document, 'span'); copy.append(element(document, 'strong', title), element(document, 'small', description, 'hint'));
             label.append(radio, copy); form.append(label); choices.push(radio);
           }
           const hoursLabel = element(document, 'label', 'לפחות כמה שעות לפני תחילת השיעור?'), hours = element(document, 'input');
           hours.type = 'number'; hours.min = '0'; hours.max = '720'; hours.step = 'any'; hours.inputMode = 'decimal';
-          hours.value = String(response.policy.min_hours_before); hours.setAttribute('aria-label', 'סף שעות לפני השיעור');
-          const setHours = () => {hours.disabled = !canWrite() || !choices[2].checked;};
+          hours.value = String((response.policy || response.effective_policy).min_hours_before); hours.setAttribute('aria-label', 'סף שעות לפני השיעור');
+          const setHours = () => {hours.disabled = !canWrite() || !choices.find(choice => choice.value === 'before_cutoff').checked;};
           for (const radio of choices) radio.onchange = setHours;
           setHours(); hoursLabel.append(hours); form.append(hoursLabel,
             element(document, 'p', 'לדוגמה: סף של 4 שעות מאפשר אישור 5 שעות לפני השיעור, אבל שעה לפני תישלח רק הודעה. ההגדרה נשמרת בנפרד לחשבון ולסטודיו הזה. התראות נשלחות לערוצים הפעילים שהגדרת.', 'hint'),
@@ -98,16 +110,20 @@
             form.onsubmit = async event => {
               event.preventDefault();
               if (!current() || !canWrite() || save.disabled) return;
-              const mode = choices.find(choice => choice.checked)?.value, min_hours_before = Number(hours.value);
-              if (!mode || hours.value.trim() === '' || !Number.isFinite(min_hours_before) || min_hours_before < 0 || min_hours_before > 720) {
+              const mode = choices.find(choice => choice.checked)?.value;
+              const number = Number(hours.value);
+              const min_hours_before = mode === 'before_cutoff' ? number : Number.isFinite(number) && number >= 0 && number <= 720 && hours.value.trim() !== '' ? number : 4;
+              if (!mode || mode === 'before_cutoff' && (hours.value.trim() === '' || !Number.isFinite(min_hours_before) || min_hours_before < 0 || min_hours_before > 720)) {
                 status.textContent = 'יש להזין מספר שעות בין 0 ל־720'; return;
               }
               save.disabled = true; status.textContent = 'שומר…';
               try {
-                const result = await request('/api/standby-policy', studio, {method: 'PUT', body: JSON.stringify({mode, min_hours_before})});
+                const body = mode === 'inherit' ? {mode} : {mode, min_hours_before};
+                if (session) body.occurrence_token = response.occurrence_token;
+                const result = await request(path, studio, {method: 'PUT', body: JSON.stringify(body)});
                 if (!current()) return;
-                if (result.studio_id !== studio) throw Error('הסטודיו השתנה. פתחו את החלון מחדש');
-                status.textContent = 'הבחירה נשמרה לסטודיו הזה'; toast?.(status.textContent);
+                if (result.studio_id !== studio || session && result.schedule_id !== session.schedule_id) throw Error('הסטודיו השתנה. פתחו את החלון מחדש');
+                status.textContent = session ? 'הבחירה נשמרה למועד השיעור הזה' : 'ברירת המחדל נשמרה לסטודיו הזה'; toast?.(status.textContent);
               } catch (error) {if (current()) status.textContent = error.message;}
               finally {if (current()) save.disabled = false;}
             };
@@ -221,9 +237,12 @@
     for (const [kind, title] of [['friends', 'חברים'], ['notifications', 'מרכז התראות'], ['shop', 'חנות ומנויים'], ['policy', 'כשמתפנה מקום בהמתנה']]) {
       const button = element(document, 'button', title); button.type = 'button'; button.onclick = () => open(kind); buttons.append(button);
     }
-    return {close: () => currentDialog?.close()};
+    return {close: () => currentDialog?.close(), openPolicy: session => open('policy', session)};
   }
-  const api = {validOffer, chooseRegistration, mount};
+  function openStandbyPolicy(options) {
+    const ui = mount(options); ui.ready = ui.openPolicy(options.session); return ui;
+  }
+  const api = {validOffer, chooseRegistration, mount, openStandbyPolicy};
   if (typeof module === 'object' && module.exports) module.exports = api;
   else root.ArboxNative = api;
 })(typeof globalThis === 'object' ? globalThis : this);

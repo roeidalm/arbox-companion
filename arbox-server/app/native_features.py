@@ -109,6 +109,43 @@ async def update_standby_policy(request: Request, x_api_key: str | None = Header
     return {"studio_id": s.syncer.box_id, "policy": policy}
 
 
+async def class_policy_view(s, schedule_id):
+    from .standby_policy import class_policy
+    local = await s.store.get_session(schedule_id)
+    if not local or local.get('box_id') != s.syncer.box_id:
+        raise HTTPException(404, "השיעור לא נמצא בסטודיו הזה")
+    return local, {'studio_id': s.syncer.box_id, 'schedule_id': schedule_id,
+        'session': {k: local.get(k) for k in ('date', 'start_time', 'end_time', 'category_name', 'coach_name')},
+        **await class_policy(s.rules_engine, local)}
+
+
+@router.get("/schedule/{schedule_id}/standby-policy")
+async def read_class_standby_policy(schedule_id: int, request: Request,
+                                    x_api_key: str | None = Header(None)):
+    s = state_for(request, x_api_key)
+    _, result = await class_policy_view(s, schedule_id)
+    return result
+
+
+@router.put("/schedule/{schedule_id}/standby-policy")
+async def update_class_standby_policy(schedule_id: int, request: Request,
+                                      x_api_key: str | None = Header(None)):
+    from .standby_policy import save_class_policy
+    s = state_for(request, x_api_key)
+    local, current = await class_policy_view(s, schedule_id)
+    try:
+        value = await request.json()
+        if not isinstance(value, dict):
+            raise ValueError('Expected object')
+        token = value.pop('occurrence_token', None)
+        if token != current['occurrence_token']:
+            raise HTTPException(409, "פרטי השיעור השתנו. פתחו מחדש את בחירת ההמתנה")
+        updated = await save_class_policy(s.rules_engine, local, value)
+    except (ValueError, TypeError):
+        raise HTTPException(422, "יש לבחור ברירת מחדל או אופן אישור וסף שעות תקין")
+    return {**current, **updated}
+
+
 @router.get("/schedule/{schedule_id}/registration-options")
 async def registration_options(schedule_id: int, request: Request,
                                x_api_key: str | None = Header(None)):

@@ -247,6 +247,13 @@
           </select>
         </div>
       </div>
+      <label>מסלול הרשמה בהזמנה אוטומטית
+        <select id="ruleStrategy">
+          <option value="membership">המנוי הרגיל</option>
+          <option value="free_service">שיעור בודד ב־0 ₪ בלבד — ללא ניקוב</option>
+        </select>
+      </label>
+      <p class="hint">במסלול 0 ₪ ההצעה והמחיר נבדקים מול הסטודיו לפני הרשמה. אם אין הצעה חינמית או שהשיעור מלא, נמתין ונודיע. לא נעבור למנוי רגיל ולא נבצע רכישה בתשלום.</p>
       <div class="rule-row">
         <label>מצופה לפחות אימון אחד בכל כמה שבועות? <input id="ruleRecurrence" type="number" min="1" max="8" value="1"></label>
         <label>שבוע התחלה לספירה <input id="ruleAnchor" type="date"></label>
@@ -894,8 +901,8 @@
 <script src="/static/notification-routes.js?v=1"></script>
 <script src="/static/attendees.js?v=4"></script>
 <script src="/static/cancel-confirmation.js?v=1"></script>
-<script src="/static/native-features.js?v=4"></script>
+<script src="/static/native-features.js?v=5"></script>
 <link rel="stylesheet" href="/static/native-features.css?v=2">
-<script src="/static/app.js?v=2.80.0"></script>
+<script src="/static/app.js?v=2.81.0"></script>
 </body>
 </html>

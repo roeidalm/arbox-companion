@@ -526,6 +526,9 @@ class DigestStore:
     async def studio_cancelled_ids(self): return set()
     async def get_session(self, schedule_id):
         return next((s for s in await self.get_sessions() if s['schedule_id'] == schedule_id), None)
+    async def list_watchlist(self, pending_only=False):
+        return self.plans
+
     async def planned_sessions(self, start, end):
         return [p for p in self.plans if start <= p['date'] <= end]
     async def autobook_attempted(self, sid): return False

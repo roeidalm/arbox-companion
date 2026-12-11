@@ -4,6 +4,7 @@ from functools import wraps
 from inspect import signature
 
 notification_kind = ContextVar('notification_kind', default='system')
+native_notice = ContextVar('native_notice', default=None)
 health_notice = ContextVar('health_notice', default=False)
 
 

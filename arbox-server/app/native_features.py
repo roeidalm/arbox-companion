@@ -91,6 +91,12 @@ def state_for(request, key):
     return request.app.state
 
 
+@router.get('/diagnostics')
+async def diagnostics(request: Request, x_api_key: str | None = Header(None)):
+    from .standby_diagnostics import view
+    return await view(state_for(request, x_api_key).rules_engine)
+
+
 @router.get("/standby-policy")
 async def standby_policy(request: Request, x_api_key: str | None = Header(None)):
     from .standby_policy import get_policy
@@ -110,13 +116,14 @@ async def update_standby_policy(request: Request, x_api_key: str | None = Header
 
 
 async def class_policy_view(s, schedule_id):
-    from .standby_policy import class_policy
+    from .standby_policy import class_policy, preview
     local = await s.store.get_session(schedule_id)
     if not local or local.get('box_id') != s.syncer.box_id:
         raise HTTPException(404, "השיעור לא נמצא בסטודיו הזה")
+    selected = await class_policy(s.rules_engine, local)
     return local, {'studio_id': s.syncer.box_id, 'schedule_id': schedule_id,
         'session': {k: local.get(k) for k in ('date', 'start_time', 'end_time', 'category_name', 'coach_name')},
-        **await class_policy(s.rules_engine, local)}
+        **selected, "preview": preview(s.rules_engine, local, selected["effective_policy"])}
 
 
 @router.get("/schedule/{schedule_id}/standby-policy")
@@ -143,7 +150,8 @@ async def update_class_standby_policy(schedule_id: int, request: Request,
         updated = await save_class_policy(s.rules_engine, local, value)
     except (ValueError, TypeError):
         raise HTTPException(422, "יש לבחור ברירת מחדל או אופן אישור וסף שעות תקין")
-    return {**current, **updated}
+    from .standby_policy import preview
+    return {**current, **updated, "preview": preview(s.rules_engine, local, updated["effective_policy"])}
 
 
 @router.get("/schedule/{schedule_id}/registration-options")

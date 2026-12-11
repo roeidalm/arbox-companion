@@ -15,6 +15,38 @@
       && String(option.price).trim() !== '' && Number(option.price) === 0
       && typeof option.token === 'string' && /^[A-Za-z0-9_-]{20,100}$/.test(option.token);
   }
+  function previewDecision(preview, policy, elapsed = 0) {
+    const moment = Date.parse(preview?.server_now) + elapsed;
+    const start = Date.parse(preview?.start_at);
+    if (!Number.isFinite(moment) || !Number.isFinite(start)) return 'זמן השיעור לא אומת — נדרש אישור ידני';
+    if (moment >= start) return 'השיעור כבר התחיל — לא יבוצע אישור אוטומטי';
+    const hours = Number(policy.min_hours_before);
+    if (policy.mode === 'before_cutoff' && (String(policy.min_hours_before).trim() === '' || !Number.isFinite(hours) || hours < 0 || hours > 720)) return 'יש להזין סף שעות תקין';
+    const auto = policy.mode === 'always' || policy.mode === 'before_cutoff' && start - moment >= hours * 3600000;
+    const remaining = Math.max(0, (start - moment) / 3600000).toLocaleString('he-IL', {maximumFractionDigits: 2});
+    return `${auto ? 'הצעה תקפה תאושר אוטומטית' : 'תישלח הודעה לאישור ידני'} · נותרו ${remaining} שעות לשיעור`;
+  }
+
+  async function chooseAutomation({document, mount = document.body, studio, getStudio, selected = 'membership'}) {
+    const dialog = element(document, 'dialog'); dialog.dir = 'rtl'; dialog.className = 'native-dialog';
+    dialog.setAttribute('aria-label', 'מסלול לתזמון השיעור');
+    const form = element(document, 'form'); form.method = 'dialog';
+    form.append(element(document, 'h2', 'באיזה מסלול לתזמן?'));
+    const select = element(document, 'select'); select.setAttribute('aria-label', 'מסלול הרשמה לאוטומציה');
+    for (const [value, title] of [['membership', 'המנוי הרגיל'], ['free_service', 'שיעור בודד ב־0 ₪ בלבד — ללא ניקוב']]) {
+      const option = element(document, 'option', title); option.value = value; select.append(option);
+    }
+    select.value = selected;
+    form.append(select, element(document, 'p', 'במסלול 0 ₪ נבדוק הצעה ומחיר מול הסטודיו לפני הרשמה. אם אין הצעה חינמית או שהשיעור מלא, נמתין ונודיע; לא נעבור למנוי ולא נצטרף להמתנה באמצעותו.', 'hint'));
+    const cancel = element(document, 'button', 'חזרה'); cancel.value = 'cancel';
+    const save = element(document, 'button', 'תזמון השיעור', 'primary'); save.value = 'confirm';
+    form.append(cancel, save); dialog.append(form); mount.append(dialog); dialog.showModal();
+    return new Promise(resolve => dialog.addEventListener('close', () => {
+      const result = dialog.returnValue === 'confirm' && getStudio() === studio ? select.value : null;
+      dialog.remove(); resolve(result);
+    }, {once:true}));
+  }
+
   async function chooseRegistration({document, mount = document.body, session, studio, getStudio, request, membershipLabel = 'המנוי שנבחר'}) {
     const response = await request(`/api/schedule/${session.schedule_id}/registration-options`, studio);
     if (getStudio() !== studio || response.studio_id !== studio || response.schedule_id !== session.schedule_id)
@@ -60,13 +92,52 @@
       currentDialog?.close();
       const studio = getStudio(), dialog = element(document, 'dialog'); currentDialog = dialog;
       dialog.dir = 'rtl'; dialog.className = 'native-dialog';
-      const titles = {friends: 'חברים', notifications: 'מרכז ההתראות של Arbox', shop: 'החנות של הסטודיו', policy: session ? 'אישור מקום בשיעור הזה' : 'כשמתפנה מקום בהמתנה'};
+      const titles = {friends: 'חברים', notifications: 'מרכז ההתראות של Arbox', shop: 'החנות של הסטודיו', diagnostics: 'אבחון המתנה והתראות', policy: session ? 'אישור מקום בשיעור הזה' : 'כשמתפנה מקום בהמתנה'};
       dialog.setAttribute('aria-label', titles[kind]);
       const heading = element(document, 'h2', titles[kind]), close = element(document, 'button', 'סגירה');
       close.onclick = () => dialog.close();
       const content = element(document, 'div'), status = element(document, 'p', 'טוען…', 'hint'); status.setAttribute('role', 'status');
       dialog.append(heading, close);
       const current = () => currentDialog === dialog && dialog.open && getStudio() === studio;
+      if (kind === 'diagnostics') {
+        dialog.append(status, content);
+        const states = {running:'בבדיקה', ok:'הבדיקה הושלמה', failed:'הבדיקה נכשלה', waiting:'ממתין — אין הצעה לאישור', unavailable:'לא נמצא בבדיקה', manual:'ממתין לאישור ידני', offer:'הצעה התקבלה', auto_booked:'ההרשמה אושרה אוטומטית', booked:'ההרשמה אומתה', expired:'ההצעה פגה', unverified_offer:'פרטי הצעה לא אומתו', free_blocked:'מסלול 0 ₪ מושהה', claimed:'ניסיון שליחה נשמר', submitted:'התקבלה לשליחה', unconfirmed:'תוצאת שליחה אינה ודאית', pending:'ממתינה בתור Discord', sending:'בשליחה ל־Discord', sent:'Discord אישר מסירה', unknown:'תוצאת מסירה אינה ודאית'};
+        const time = (value, timezone) => value ? new Date(value).toLocaleString('he-IL', {timeZone:timezone}) : 'טרם נבדק';
+        const refresh = element(document, 'button', 'רענון האבחון'); refresh.type = 'button';
+        refresh.onclick = async () => {
+          refresh.disabled = true; status.textContent = 'טוען…';
+          try {
+            const response = await request('/api/diagnostics', studio);
+            if (!current()) return;
+            if (response.studio_id !== studio) throw Error('הסטודיו השתנה. פתחו את החלון מחדש');
+            content.replaceChildren();
+            const add = (title, copy) => {const row = element(document, 'section', undefined, 'native-item'); row.append(element(document, 'strong', title), element(document, 'p', copy, 'hint')); content.append(row);};
+            const p = response.poll;
+            add('בדיקת ההמתנה האחרונה', p ? `${states[p.status] || p.status} · ${time(p.finished_at || p.started_at, response.timezone)} · ${p.watching ?? 0} שיעורים בהמתנה${p.status === 'failed' ? ' · תקלה: ' + (p.error || 'לא ידועה') : ''}` : 'לא נשמרה עדיין בדיקה. הבדיקה האוטומטית רצה בכל דקה');
+            if (p?.last_success_at) add('בדיקה מוצלחת אחרונה', time(p.last_success_at, response.timezone));
+            add('ערוצים פעילים להתראות המתנה', response.channels?.join(', ') || 'אין ערוץ פעיל לסוג ההתראה הזה');
+            add('העברת הודעות מקור מהסטודיו', response.upstream_notifications_enabled ? 'פעילה' : 'כבויה');
+            for (const row of response.waiting || []) {
+              const d = row.last_decision;
+              add(`${row.category_name || 'שיעור'} · ${row.date} ${(row.start_time || '').slice(0,5)}`, `${d ? (states[d.state] || d.state) + ' · ' + time(d.at, response.timezone) + ' · ' + (d.reason || '') : 'טרם נשמרה החלטה למועד הזה'}\nאם תתקבל הצעה כעת: ${previewDecision(row.preview, row.policy)}${d?.deadline ? '\nמועד אחרון לאישור: ' + time(d.deadline, response.timezone) : ''}`);
+            }
+            if (!response.waiting?.length) add('שיעורים בהמתנה', 'אין כרגע שיעורים בהמתנה בסטודיו הזה');
+            for (const d of response.recent_decisions || []) {
+              if ((response.waiting || []).some(row => row.schedule_id === d.schedule_id)) continue;
+              add(`${d.category_name || 'שיעור'} · ${d.date} · החלטה אחרונה`, `${states[d.state] || d.state} · ${time(d.at, response.timezone)} · ${d.reason || ''}`);
+            }
+            for (const item of response.notices || []) {
+              const provider = item.discord?.length ? item.discord.map(r => r.state === 'sent' && r.has_provider_receipt ? 'Discord אישר מסירה' : r.state === 'sent' ? 'אין קבלת מסירה מאומתת' : states[r.state] || r.state).join(' · ') : 'אין עדיין קבלת מסירה מקושרת מ־Discord';
+              add(`${item.event_kind} · ${item.event_id}`, `${time(item.at, response.timezone)} · ${states[item.state] || item.state} · ${provider} · ${item.duplicates || 0} ניסיונות כפולים נחסמו`);
+            }
+            add('משמעות האבחון', 'קבלות מסירה מקושרות נשמרות מהעדכון הזה; הודעות קודמות עשויות לא להופיע. התצוגה מבוססת על הבדיקות וקבלות המסירה שנשמרו. רענון המסך אינו שולח הודעה או מבצע הרשמה. הודעה שהתקבלה לשליחה אינה הוכחה שהגיעה למכשיר.');
+            status.textContent = `נכון ל־${time(response.server_now, response.timezone)}`;
+          } catch (error) {if (current()) status.textContent = error.message;}
+          finally {if (current()) refresh.disabled = false;}
+        };
+        dialog.append(refresh); dialog.addEventListener('close', () => {dialog.remove(); if (currentDialog === dialog) currentDialog = null;}, {once:true});
+        target.append(dialog); dialog.showModal(); await refresh.onclick(); return;
+      }
       if (kind === 'policy') {
         const path = session ? `/api/schedule/${session.schedule_id}/standby-policy` : '/api/standby-policy';
         const describe = value => value.mode === 'notify' ? 'הודעה בלבד' : value.mode === 'always' ? 'אישור אוטומטי בכל זמן' : `אישור אוטומטי לפחות ${value.min_hours_before} שעות לפני`;
@@ -84,7 +155,8 @@
             content.append(element(document, 'p', `${details.category_name || 'שיעור'} · ${details.date} · ${(details.start_time || '').slice(0,5)}`, 'hint'));
             if (response.source === 'changed') content.append(element(document, 'p', 'פרטי השיעור השתנו. האישור האוטומטי מושהה עד שתשמרו בחירה למועד המעודכן.', 'hint'));
           }
-          const form = element(document, 'form'), choices = [];
+          const form = element(document, 'form'), choices = [], previewHost = element(document, 'section');
+          if (session) form.append(previewHost);
           for (const [mode, title, description] of [
             ...(session ? [['inherit', 'לפי ברירת המחדל של הסטודיו', describe(response.studio_policy) + ' · יתעדכן עם הגדרות הסטודיו']] : []),
             ['notify', 'הודעה בלבד — אני אאשר', 'לא נאשר את ההצעה עבורך. האישור מתבצע באפליקציית הסטודיו.'],
@@ -100,11 +172,28 @@
           const hoursLabel = element(document, 'label', 'לפחות כמה שעות לפני תחילת השיעור?'), hours = element(document, 'input');
           hours.type = 'number'; hours.min = '0'; hours.max = '720'; hours.step = 'any'; hours.inputMode = 'decimal';
           hours.value = String((response.policy || response.effective_policy).min_hours_before); hours.setAttribute('aria-label', 'סף שעות לפני השיעור');
-          const setHours = () => {hours.disabled = !canWrite() || !choices.find(choice => choice.value === 'before_cutoff').checked;};
+          let updatePreview = () => {}, savedPreviewUpdate = () => {};
+          const setHours = () => {updatePreview(); hours.disabled = !canWrite() || !choices.find(choice => choice.value === 'before_cutoff').checked;};
           for (const radio of choices) radio.onchange = setHours;
           setHours(); hoursLabel.append(hours); form.append(hoursLabel,
             element(document, 'p', 'לדוגמה: סף של 4 שעות מאפשר אישור 5 שעות לפני השיעור, אבל שעה לפני תישלח רק הודעה. ההגדרה נשמרת בנפרד לחשבון ולסטודיו הזה. התראות נשלחות לערוצים הפעילים שהגדרת.', 'hint'),
             element(document, 'p', 'אם הסטודיו עצמו משבץ אוטומטית בלי לבקש אישור, ההגדרה הזאת לא יכולה למנוע את השיבוץ. נודיע לך כשהשיבוץ יתגלה.', 'hint'));
+          if (session) {
+            const baseline = Date.now(), live = element(document, 'p', undefined, 'native-item'); live.setAttribute('role', 'status');
+            const saved = element(document, 'p', 'הבחירה השמורה: ' + previewDecision(response.preview, response.effective_policy), 'hint');
+            previewHost.append(element(document, 'h3', 'אם תתקבל הצעה עכשיו'), saved, live,
+              element(document, 'p', 'זו הדמיה של הצעה תקפה שהסטודיו הקצה לך. היא אינה מעידה שהתפנה מקום. שינוי הבחירה בתצוגה ייכנס לתוקף רק לאחר שמירה.', 'hint'));
+            updatePreview = () => {
+              const mode = choices.find(choice => choice.checked)?.value;
+              const policy = mode === 'inherit' ? response.studio_policy : {mode, min_hours_before:hours.value};
+              live.textContent = 'בתצוגה הנוכחית: ' + previewDecision(response.preview, policy, Math.max(0, Date.now() - baseline));
+              savedPreviewUpdate();
+            };
+            savedPreviewUpdate = () => {saved.textContent = 'הבחירה השמורה: ' + previewDecision(response.preview, response.effective_policy, Math.max(0, Date.now() - baseline));};
+            hours.oninput = updatePreview; updatePreview();
+            const timer = setInterval(updatePreview, 1000); timer.unref?.();
+            dialog.addEventListener('close', () => clearInterval(timer), {once:true});
+          }
           if (canWrite()) {
             const save = element(document, 'button', 'שמירת התנהגות בהמתנה', 'primary'); save.type = 'submit'; form.append(save);
             form.onsubmit = async event => {
@@ -123,6 +212,7 @@
                 const result = await request(path, studio, {method: 'PUT', body: JSON.stringify(body)});
                 if (!current()) return;
                 if (result.studio_id !== studio || session && result.schedule_id !== session.schedule_id) throw Error('הסטודיו השתנה. פתחו את החלון מחדש');
+                if (session) {response.effective_policy = result.effective_policy; response.studio_policy = result.studio_policy; updatePreview();}
                 status.textContent = session ? 'הבחירה נשמרה למועד השיעור הזה' : 'ברירת המחדל נשמרה לסטודיו הזה'; toast?.(status.textContent);
               } catch (error) {if (current()) status.textContent = error.message;}
               finally {if (current()) save.disabled = false;}
@@ -234,7 +324,7 @@
       dialog.addEventListener('close', () => {sequence++; content.replaceChildren(); dialog.remove(); if (currentDialog === dialog) currentDialog = null;}, {once: true});
       dialog.showModal(); await load();
     }
-    for (const [kind, title] of [['friends', 'חברים'], ['notifications', 'מרכז התראות'], ['shop', 'חנות ומנויים'], ['policy', 'כשמתפנה מקום בהמתנה']]) {
+    for (const [kind, title] of [['friends', 'חברים'], ['notifications', 'מרכז התראות'], ['shop', 'חנות ומנויים'], ['policy', 'כשמתפנה מקום בהמתנה'], ['diagnostics', 'אבחון המתנה והתראות']]) {
       const button = element(document, 'button', title); button.type = 'button'; button.onclick = () => open(kind); buttons.append(button);
     }
     return {close: () => currentDialog?.close(), isOpen: () => currentDialog?.open === true,
@@ -243,7 +333,7 @@
   function openStandbyPolicy(options) {
     const ui = mount(options); ui.ready = ui.openPolicy(options.session); return ui;
   }
-  const api = {validOffer, chooseRegistration, mount, openStandbyPolicy};
+  const api = {validOffer, previewDecision, chooseAutomation, chooseRegistration, mount, openStandbyPolicy};
   if (typeof module === 'object' && module.exports) module.exports = api;
   else root.ArboxNative = api;
 })(typeof globalThis === 'object' ? globalThis : this);

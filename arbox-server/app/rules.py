@@ -425,6 +425,7 @@ class RulesEngine:
         seen: set[int] = set()
         stored = await self.store.planned_sessions(start, end)
         pinned_ids = {p['schedule_id'] for p in stored}
+        explicit_pins = {p['schedule_id'] for p in await self.store.list_watchlist()}
         for raw in [*(extra_plans or []), *stored]:
             plan = dict(raw)
             sid = int(plan["schedule_id"])
@@ -446,7 +447,7 @@ class RulesEngine:
             now = datetime.now()
             for session in await self.store.get_sessions(date_from=start, date_to=end):
                 sid = int(session["schedule_id"])
-                if sid in seen or session.get("user_booked") is not None \
+                if sid in seen or sid in explicit_pins or session.get("user_booked") is not None \
                         or session.get("user_in_standby") is not None:
                     continue
                 try:
@@ -466,6 +467,7 @@ class RulesEngine:
                 plans.append({
                     **session,
                     "membership_user_id": None,
+                    "booking_strategy": self._booking_strategy(rules, session),
                     "created_at": min(
                         (r.get("created_at") or "" for r in rules
                          if rule_matches(r, session)), default=""),
@@ -491,7 +493,8 @@ class RulesEngine:
                     or await self.store.vacation_blocks(session['date'], 'autobook')):
                 continue
             if await self.store.intent_change(session, read_only=read_only):
-                plans.append({**session, 'planning_source':'autobook', 'membership_user_id':None})
+                plans.append({**session, 'planning_source':'autobook', 'membership_user_id':None,
+                              'booking_strategy':self._booking_strategy(rules, original)})
                 seen.add(sid)
 
         for plan in plans:
@@ -519,9 +522,30 @@ class RulesEngine:
 
     @staticmethod
     def _intent_rule_signature(rules, session):
-        matched = [{k:r.get(k) for k in ('id','coaches','categories','weekdays','time_from','time_to')}
+        matched = [{**{k:r.get(k) for k in ('id','coaches','categories','weekdays','time_from','time_to')},
+                    **({'booking_strategy': r['booking_strategy']} if r.get('booking_strategy', 'membership') != 'membership' else {})}
                    for r in rules if rule_matches(r, session)]
         return json.dumps(sorted(matched, key=lambda r:r['id']), sort_keys=True) if matched else None
+
+    @staticmethod
+    def _booking_strategy(rules, session):
+        strategies = {r.get('booking_strategy', 'membership') for r in rules if rule_matches(r, session)}
+        return next(iter(strategies)) if len(strategies) == 1 else 'conflict'
+
+    async def perform_free_action(self, session):
+        from .free_booking import book
+        async with self._membership_lock:
+            return await book(self, session)
+
+    async def _free_blocked(self, session, error):
+        from .standby_diagnostics import decision
+        from .upstream_notices import send_notice
+        await decision(self, session, 'free_blocked', reason=str(error))
+        # One notice per occurrence/reason, including restarts. The pin stays
+        # active so a later genuinely free offer can be re-evaluated.
+        await send_notice(self, 'freeAutomationBlocked', f"{session['schedule_id']}:{str(error)}",
+            f"⚠️ הרשמה במסלול 0 ₪ מושהית · {fmt_class(session)}\n{error}",
+            kind='autobook', schedule_id=session['schedule_id'])
 
     async def confirm_plan_change(self, sid: int, expected: str) -> dict:
         async with self._tick_lock:
@@ -538,7 +562,8 @@ class RulesEngine:
             # intent for this occurrence, without broadening its recurring rule.
             record = await self.store.get_intent(sid)
             if record['source'] == 'autobook':
-                await self.store.watch(sid)
+                plan = next(p for p in plans if p["schedule_id"] == sid)
+                await self.store.watch(sid, booking_strategy=plan.get("booking_strategy", "membership"))
             status = await self.quota_status(target_date=current['date']) or {}
             await self.schedule_openings()
             await self.store.log_event('info','planning','השינוי באימון אושר',
@@ -714,7 +739,7 @@ class RulesEngine:
         probes = await self.store.get_meta(history_key) or {}
         recent = sum(time.time() - p.get("at", 0) < 86400 for p in probes.values())
         for plan in plans:
-            if plan.get('intent_change'):
+            if plan.get('intent_change') or plan.get('booking_strategy', 'membership') != 'membership':
                 continue
             # Pin rows deliberately carry only cached presentation fields;
             # resolve the full session before evaluating the safety boundary.
@@ -822,7 +847,7 @@ class RulesEngine:
                 state = (status.get("plan_states") or {}).get(sid, {})
                 # Changed workout details belong to the single nightly digest,
                 # never a push for each sync, tick, or restart.
-                if state.get("state") not in (None, "ready", "session_changed"):
+                if state.get("state") not in (None, "ready", "free_pending", "session_changed"):
                     current[sid] = state.get("state")
                     held.setdefault(sid, plan['date'])
                     if current[sid] == "sync_pending":
@@ -2337,7 +2362,8 @@ class RulesEngine:
                     "warn", "watchlist", f"לא ניתן לתפוס · {fmt_class(s)}",
                     "סוג השיעור הוגדר להתעלמות על ידך", w["schedule_id"])
                 continue
-            membership_override, membership_ready = \
+            strategy = w.get('booking_strategy', 'membership')
+            membership_override, membership_ready = (None, True) if strategy == 'free_service' else \
                 await self._validate_watch_membership(w, s)
             if not membership_ready:
                 continue
@@ -2345,18 +2371,21 @@ class RulesEngine:
             if not is_open:
                 continue
             await self._grab_watched(
-                s, bool(w["allow_standby"]), membership_override)
+                s, bool(w["allow_standby"]), membership_override, strategy)
 
     async def _grab_watched(
         self, s: dict, allow_standby: bool,
-        membership_override: int | None = None,
+        membership_override: int | None = None, booking_strategy: str = "membership",
     ) -> None:
         sid = s["schedule_id"]
         label = fmt_class(s)
         opt = s.get("booking_option")
         try:
             await self.syncer.ensure_identity()
-            if opt == "insertScheduleUser":
+            if booking_strategy == "free_service":
+                updated, membership_id = await self.perform_free_action(s)
+                msg = f"🎯 נתפס במסלול 0 ₪ ללא ניקוב: {label}"
+            elif opt == "insertScheduleUser":
                 updated, membership_id = await self.perform_membership_action(
                     s, "book", membership_override)
                 msg = f"🎯 נתפס עבורך: {label}"
@@ -2374,8 +2403,11 @@ class RulesEngine:
                 return
             else:
                 return  # not actionable yet; try again next tick
-        except PlanningBlocked:
-            await self.reconcile_planned_quota()
+        except PlanningBlocked as err:
+            if booking_strategy == "free_service":
+                await self._free_blocked(s, err)
+            else:
+                await self.reconcile_planned_quota()
             return
         except ArboxError as err:
             if err.error_name() == "registerScheduleDisabled":
@@ -2394,7 +2426,7 @@ class RulesEngine:
         if updated and updated.get("id"):
             await self.store.upsert_sessions([updated])
         await self.store.record_booking_success(
-            sid, "book" if opt == "insertScheduleUser" else "standby", "pin",
+            sid, "book" if booking_strategy == "free_service" or opt == "insertScheduleUser" else "standby", "pin",
             membership_id)
         await self.store.mark_watch(sid, "booked")
         await self.store.clear_retry(sid, "watchlist")
@@ -2537,7 +2569,10 @@ class RulesEngine:
         skipped = await self.store.automation_skip_ids()
         sessions = await self.store.get_sessions(date_from=date.today().isoformat())
         held = await self.store.get_meta(self.membership_policy.key(0) + ':held_plans') or {}
+        pinned = {w['schedule_id'] for w in await self.store.list_watchlist()}
         for s in sessions:
+            if s['schedule_id'] in pinned:
+                continue  # Per-occurrence selection has priority over every recurring rule.
             if s["schedule_id"] in skipped:
                 continue
             if s.get("user_booked") is not None or s.get("user_in_standby") is not None:
@@ -2602,7 +2637,11 @@ class RulesEngine:
                     f"🏖️ דילגתי על {_fmt_session(s)} — התאריך בחופשה שהגדרת",
                     kind="autobook")
                 continue
-            await self._try_autobook(s)
+            strategy = self._booking_strategy(matched, s)
+            if strategy == 'conflict':
+                await self.reconcile_planned_quota()
+                continue
+            await self._try_autobook(s, strategy)
 
     async def _mark_missed_window(self, s: dict, grace: datetime) -> None:
         """Record, once, that a rule match was past its catch-up window.
@@ -2643,11 +2682,12 @@ class RulesEngine:
                         s["schedule_id"], kind, n, err)
         return True
 
-    async def _try_autobook(self, s: dict) -> None:
+    async def _try_autobook(self, s: dict, booking_strategy: str = "membership") -> None:
         label = fmt_class(s)
         try:
             await self.syncer.ensure_identity()
-            updated, membership_id = await self.perform_membership_action(s, "book")
+            updated, membership_id = (await self.perform_free_action(s) if booking_strategy == "free_service"
+                                      else await self.perform_membership_action(s, "book"))
             if updated and updated.get("id"):
                 await self.store.upsert_sessions([updated])
             await self.store.record_booking_success(
@@ -2661,8 +2701,11 @@ class RulesEngine:
             await self.notifier.send(f"🤖 הוזמן אוטומטית: {label}", kind="autobook")
             await self.send_calendar_file(s["schedule_id"])
             _LOGGER.info("Autobooked %s", s["schedule_id"])
-        except PlanningBlocked:
-            await self.reconcile_planned_quota()
+        except PlanningBlocked as err:
+            if booking_strategy == "free_service":
+                await self._free_blocked(s, err)
+            else:
+                await self.reconcile_planned_quota()
             return
         except ArboxError as err:
             if err.error_name() == "registerScheduleDisabled":
@@ -2753,8 +2796,18 @@ class RulesEngine:
         self.spawn_in_studio(self._refresh_memberships_quietly)
 
     async def standby_watch_tick(self) -> None:
+        from .standby_diagnostics import poll
+        from .standby_policy import now
         async with self._tick_lock:
-            await self._standby_watch_tick()
+            await poll(self, started_at=now().isoformat(), status='running')
+            try:
+                await self._standby_watch_tick()
+            except Exception as err:
+                await poll(self, finished_at=now().isoformat(), status='failed', error=type(err).__name__)
+                if not isinstance(err, ArboxError):
+                    raise
+            else:
+                await poll(self, finished_at=now().isoformat(), last_success_at=now().isoformat(), status='ok', error=None)
 
     async def _standby_watch_tick(self) -> None:
         """Every minute: refresh the dates of actual waitlisted classes.
@@ -2774,6 +2827,8 @@ class RulesEngine:
             )
             if s.get("user_in_standby") is not None
         ]
+        from .standby_diagnostics import poll
+        await poll(self, watching=len(watching))
         if not watching:
             return
         try:
@@ -2797,7 +2852,7 @@ class RulesEngine:
             feed = await self.client.feed()
         except ArboxError as err:
             _LOGGER.warning("Standby watch failed: %s", err)
-            return
+            raise
         approvals = feed.get("standbyEntranceApproval") or []
         if not approvals:
             return

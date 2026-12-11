@@ -33,7 +33,8 @@ fixture.community_notifications = fixture['community/notifications'] = {studio_i
  notifications:[{id:'1',title:'בקשת חברות',message:'בקשה חדשה לדוגמה',has_read:false},
  {id:'2',title:'הודעה מהסטודיו',message:'עדכון לדוגמה',has_read:true}]};
 fixture.community_standby_policy = fixture['standby-policy'] = {studio_id:8, policy:{mode:'notify',min_hours_before:4}};
-fixture.class_standby_policy = fixture[`schedule/${rows[7].schedule_id}/standby-policy`] = {studio_id:8, schedule_id:rows[7].schedule_id, session:rows[7], occurrence_token:'synthetic-details', source:'studio', policy:null, studio_policy:{mode:'notify',min_hours_before:4}, effective_policy:{mode:'notify',min_hours_before:4}};
+fixture.class_standby_policy = fixture[`schedule/${rows[7].schedule_id}/standby-policy`] = {studio_id:8, schedule_id:rows[7].schedule_id, session:rows[7], occurrence_token:'synthetic-details', preview:{server_now:'2026-09-13T04:00:00Z',start_at:'2026-09-14T07:00:00Z',timezone:'Asia/Jerusalem'}, source:'studio', policy:null, studio_policy:{mode:'notify',min_hours_before:4}, effective_policy:{mode:'notify',min_hours_before:4}};
+fixture.diagnostics={studio_id:8,server_now:'2026-09-13T04:00:00Z',timezone:'Asia/Jerusalem',poll:{status:'ok',finished_at:'2026-09-13T03:59:30Z',last_success_at:'2026-09-13T03:59:30Z',watching:1},channels:['discord'],waiting:[],notices:[{event_kind:'reminder',event_id:'synthetic-42',at:'2026-09-13T03:58:00Z',state:'submitted',duplicates:1,discord:[{state:'sent',has_provider_receipt:true}]}]};
 const harness=`<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>body{margin:0}arbox-app-panel{display:block}</style><script type="module">import '/arbox_frontend/app-panel.js';const fixture=${JSON.stringify(fixture)},context=${JSON.stringify(context)};window.writes=[];window.fixture=fixture;const p=document.createElement('arbox-app-panel');window.panel=p;p.panel={config:{}};p.hass={connected:true,themes:{darkMode:true},callWS:async msg=>{if(msg.type==='arbox/panel/entries')return {entries:[{entry_id:'demo',title:'סטודיו בדיקה',can_write:true}]};if(msg.type==='arbox/panel/action'){window.writes.push(msg);if(msg.action==='planning_membership_options')return {data:{category_name:'Movement',memberships:fixture.summary.memberships,options:fixture.summary.memberships.map((m,i)=>({id:m.id,name:m.plan,available:true,selected:i===0,token:'choice-'+m.id}))}};return {data:{ok:true}};}const key=msg.resource==='membership_policies'?'membership-policies':msg.resource;return {data:fixture[key]||{},context,can_write:true};}};document.body.append(p);p._date='2026-09-13';</script>`;
 const mutations=[];
 const server=http.createServer((req,res)=>{
@@ -78,6 +79,8 @@ const server=http.createServer((req,res)=>{
     assert.equal(await occurrence.getByRole('spinbutton',{name:'סף שעות לפני השיעור'}).inputValue(),'2.5');
     assert.equal(await occurrence.getByRole('radio').nth(3).isChecked(),true);
    }
+   assert.ok(await occurrence.getByText(/בתצוגה הנוכחית:.*תאושר אוטומטית/).count()>0);
+   assert.ok(await occurrence.getByText(/הבחירה השמורה:.*אישור ידני/).count()>0);
    assert.ok(await occurrence.evaluate(el=>el.scrollWidth-el.clientWidth)<3);
    await page.screenshot({path:path.join(out,`${mode}-class-waitlist-${width}.png`)});
    await occurrence.getByRole('button',{name:'סגירה',exact:true}).click();
@@ -134,6 +137,13 @@ const server=http.createServer((req,res)=>{
     assert.equal(await inbox.getByText('טרם נקראה',{exact:true}).count(),1);
     assert.equal(await inbox.getByText('נקראה',{exact:true}).count(),1);
     await inbox.getByRole('button',{name:'סגירה',exact:true}).click();
+    await page.getByRole('button',{name:'אבחון המתנה והתראות',exact:true}).click();
+    const diag=page.getByRole('dialog',{name:'אבחון המתנה והתראות',exact:true});
+    await diag.getByText(/Discord אישר מסירה/).waitFor();
+    assert.equal(await diag.getByText(/1 ניסיונות כפולים נחסמו/).count(),1);
+    assert.ok(await diag.evaluate(el=>el.scrollWidth-el.clientWidth)<3);
+    await page.screenshot({path:path.join(out,`${mode}-diagnostics-${width}.png`)});
+    await diag.getByRole('button',{name:'סגירה',exact:true}).click();
    }
   }
   if(mode==='ha'){
@@ -157,6 +167,19 @@ const server=http.createServer((req,res)=>{
    assert.equal(await page.locator('.session.schedule-autobook').count(),1);
    const filters=page.locator('#coachChips .filter-picker');await filters.locator('summary').click();await filters.getByRole('button',{name:/נועה ברומפמן/}).click();await filters.getByRole('button',{name:/רוני גוזלי/}).click();assert.equal(await page.locator('.session').count(),28);
    await filters.getByRole('button',{name:'הכל',exact:true}).click();await filters.locator('summary').click();
+  }
+  if(mode==='ha'){
+    await page.goto(origin+'/ha-test#automations'); await page.getByRole('button',{name:'＋ כלל חדש',exact:true}).click();
+    const rule=page.locator('select[name="booking_strategy"]'); await rule.selectOption('free_service'); assert.equal(await rule.inputValue(),'free_service');
+    await page.screenshot({path:path.join(out,'ha-free-rule.png')});
+    await page.getByRole('dialog',{name:'כלל חדש',exact:true}).getByRole('button',{name:'סגירה',exact:true}).click();
+    await page.goto(origin+'/ha-test#schedule');
+  }else{
+    await page.goto(origin+'/automations'); await page.locator('#ruleStrategy').waitFor();
+    await page.locator('#ruleStrategy').selectOption('free_service'); assert.equal(await page.locator('#ruleStrategy').inputValue(),'free_service');
+    await page.locator('#ruleStrategy').evaluate(el=>el.scrollIntoView({block:'center'}));
+    await page.screenshot({path:path.join(out,'web-free-rule.png')});
+    await page.goto(origin+'/schedule?mode=week&d=2026-09-13');
   }
   for (const width of [390, 320]) {
     await page.setViewportSize({width, height:900});

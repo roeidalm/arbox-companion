@@ -22,7 +22,7 @@ async def engine(tmp_path):
         feed=AsyncMock(return_value={'boxMessage': []}), notification_center=AsyncMock(return_value={}))
     notifier = SimpleNamespace(settings=settings, on_callback=None, on_message=None,
                                send=AsyncMock(return_value=True))
-    syncer = SimpleNamespace(refresh_selected=AsyncMock(), refresh_membership=AsyncMock(return_value=[]))
+    syncer = SimpleNamespace(box_id=10, location_id=20, refresh_selected=AsyncMock(), refresh_membership=AsyncMock(return_value=[]))
     e = RulesEngine(store, client, syncer, notifier)
     yield e
     await e.store.close()

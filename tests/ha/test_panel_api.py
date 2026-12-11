@@ -22,6 +22,7 @@ class PanelTests(unittest.IsolatedAsyncioTestCase):
                 ('community_shop', '/community/shop', {}),
                 ('community_shop_detail', '/community/shop/42', {'product_id': 42}),
                 ('community_notifications', '/community/notifications', {}),
+                ('community_standby_policy', '/standby-policy', {}),
             ]:
                 await api.ws_read.__wrapped__(self.hass, self.conn, {
                     'id': 1, 'entry_id': 'one', 'resource': resource,
@@ -196,6 +197,20 @@ class PanelTests(unittest.IsolatedAsyncioTestCase):
             await api.ws_read.__wrapped__(self.hass, self.conn, msg)
             self.assertEqual(calls, [])
             self.assertEqual(self.conn.send_error.call_args.args[1], 'forbidden')
+
+    async def test_waitlist_policy_is_studio_bound_and_requires_action_access_to_save(self):
+        self.entry.options[api.VIEW_USERS] = ['user']
+        msg = {'id': 1, 'entry_id': 'one', 'action': 'standby_policy_save', 'studio_id': 8,
+               'data': {'mode': 'before_cutoff', 'min_hours_before': .5}}
+        await api.ws_action.__wrapped__(self.hass, self.conn, msg)
+        self.server._session.request.assert_not_called()
+        self.entry.options[api.ACTION_USERS] = ['user']
+        await api.ws_action.__wrapped__(self.hass, self.conn, msg)
+        args, kw = self.server._session.request.call_args
+        self.assertEqual(args, ('PUT', 'http://internal-arbox:8000/api/standby-policy'))
+        self.assertEqual(kw['headers']['X-Arbox-Studio-Id'], '8')
+        self.assertEqual(kw['json'], msg['data'])
+        self.assertEqual(api.READS['community_standby_policy'], ('/standby-policy', {'studio_id'}))
 
     async def test_membership_editor_requires_action_access_and_uses_fixed_path(self):
         self.entry.options[api.VIEW_USERS] = ['user']

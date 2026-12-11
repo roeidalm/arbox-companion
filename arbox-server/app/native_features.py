@@ -91,6 +91,24 @@ def state_for(request, key):
     return request.app.state
 
 
+@router.get("/standby-policy")
+async def standby_policy(request: Request, x_api_key: str | None = Header(None)):
+    from .standby_policy import get_policy
+    s = state_for(request, x_api_key)
+    return {"studio_id": s.syncer.box_id, "policy": await get_policy(s.rules_engine)}
+
+
+@router.put("/standby-policy")
+async def update_standby_policy(request: Request, x_api_key: str | None = Header(None)):
+    from .standby_policy import save_policy
+    s = state_for(request, x_api_key)
+    try:
+        policy = await save_policy(s.rules_engine, await request.json())
+    except (ValueError, TypeError):
+        raise HTTPException(422, "יש לבחור אופן אישור ומספר שעות תקין בין 0 ל־720")
+    return {"studio_id": s.syncer.box_id, "policy": policy}
+
+
 @router.get("/schedule/{schedule_id}/registration-options")
 async def registration_options(schedule_id: int, request: Request,
                                x_api_key: str | None = Header(None)):

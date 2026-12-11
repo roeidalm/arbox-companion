@@ -28,6 +28,7 @@ READS = {
     "registration_options": ("/schedule/{id}/registration-options", {"schedule_id", "studio_id"}),
     "community_friends": ("/community/friends", {"query", "studio_id"}),
     "community_notifications": ("/community/notifications", {"studio_id"}),
+    "community_standby_policy": ("/standby-policy", {"studio_id"}),
     "community_shop": ("/community/shop", {"studio_id"}),
     "community_shop_detail": ("/community/shop/{id}", {"product_id", "studio_id"}),
 }
@@ -43,6 +44,7 @@ ACTIONS = {
     "book": ("POST", "/book", None, {"schedule_id", "membership_user_id"}),
     "single_class": ("POST", "/schedule/{id}/single-class", "schedule_id", {"token"}),
     "friend_action": ("POST", "/community/friends/{id}", "user_id", {"action"}),
+    "standby_policy_save": ("PUT", "/standby-policy", None, {"mode", "min_hours_before"}),
     "standby": ("POST", "/standby", None, {"schedule_id", "membership_user_id"}),
     "cancel": ("POST", "/cancel", None, {"schedule_id", "booking_id", "late_cancel", "reason_code", "reason_text"}),
     "refresh": ("POST", "/refresh", None, set()),

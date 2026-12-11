@@ -86,7 +86,7 @@ async def test_standby_watch_refreshes_far_waiting_class_and_announces_real_prom
            'time': '18:00', 'end_time': '19:00', 'box_categories': {'id': 3, 'name': 'Movement'},
            'user_in_standby': 99, 'user_booked': None}
     await engine.store.upsert_sessions([raw])
-    async def refresh(rows):
+    async def refresh(rows, *, raw_out=None):
         assert rows[0]['schedule_id'] == 701
         await engine.store.upsert_sessions([{**raw, 'user_in_standby': None, 'user_booked': 123}])
         return {701}

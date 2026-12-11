@@ -8,7 +8,7 @@ import {calendarLinks} from './session-calendar.js?v=1';
 import {filterPicker, workoutSummary} from './filter-picker.js?v=2';
 import './attendees.js?v=4';
 import './cancel-confirmation.js?v=1';
-import './native-features.js?v=1';
+import './native-features.js?v=2';
 
 const TABS = [
   ["overview", "◈", "סקירה"],
@@ -1146,6 +1146,14 @@ export class ArboxAppPanel extends HTMLElement {
     const entry = this._entry.entry_id;
     if (studio !== this.context().studio_id) throw Error('הסטודיו השתנה. פתחו את החלון מחדש');
     const url = new URL(path, 'http://arbox.invalid');
+    if (url.pathname === '/api/standby-policy') {
+      if (options.method === 'PUT')
+        return this.act('standby_policy_save', JSON.parse(options.body), this.context(), {close: false});
+      const result = await this.read('community_standby_policy', {studio_id: studio});
+      if (entry !== this._entry.entry_id || studio !== this.context().studio_id || result.context?.studio_id !== studio)
+        throw Error('החיבור השתנה. פתחו את החלון מחדש');
+      return result.data;
+    }
     if (options.method === 'POST') {
       const friend = url.pathname.match(/^\/api\/community\/friends\/(\d+)$/);
       if (!friend) throw Error('פעולה לא נתמכת');

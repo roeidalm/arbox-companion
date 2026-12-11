@@ -35,8 +35,23 @@ approval or booking was submitted during this investigation.
   per minute, including classes outside the old 48-hour horizon. Detect an
   actual transition to a booking and refresh membership capacity.
 * Arbox owns queue order and automatic promotion. Companion does not book
-  around the queue. Offers requiring confirmation direct the user to the
-  studio app; automatic acceptance is not enabled.
+  around the queue. Settings → Studio → “כשמתפנה מקום בהמתנה” chooses
+  notification only (the default), automatic acceptance at any time, or
+  automatic acceptance only when at least X hours remain until class. The
+  preference is separate for each account, studio and location; changing the
+  account cannot silently inherit automatic acceptance.
+* Accept only an allocated offer for the current member and exact waitlist
+  entry with a valid future approval deadline. Re-read the class and recheck
+  the policy and cutoff immediately before submission. The HTTP transport
+  checks the cutoff again after initializing its session and never retries
+  this write or refreshes authentication during it.
+* Claim each allocation durably before its acceptance attempt. An uncertain
+  result is never blindly submitted again, including after restart. Only a
+  valid upstream booking receipt announces registration; normal sync can
+  reconcile an uncertain outcome. Calendar sync updates the existing event.
+* The selected cutoff controls Companion's response to an approval request.
+  It cannot prevent studios from promoting directly without asking the member
+  for confirmation. Those promotions still produce a booking notice.
 * Approval notifications have one consumer using the `standby` channel kind.
   The general inbox bridge excludes that action to avoid duplicate alerts.
 * Studio messages and the inbox are checked every five minutes. Personal
@@ -54,7 +69,10 @@ approval or booking was submitted during this investigation.
 
 Synthetic tests cover actual promotion, pending approval, upstream failure,
 concurrent consumers, overlapping inbox/feed/manual paths, account isolation,
-uncertain delivery and a store restart. They do not establish a natural live
+uncertain delivery and a store restart. Policy tests cover the inclusive hour
+cutoff, a cutoff crossed during network I/O, DST, expired or changed offers,
+wrong members and studios, concurrent acceptance, uncertain write results,
+account isolation and the final transport deadline check. They do not establish a natural live
 promotion before a place becomes available.
 
 Polling is not an Expo push subscription. The one-minute waitlist and calendar

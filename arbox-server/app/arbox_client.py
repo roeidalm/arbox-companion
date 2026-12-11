@@ -12,6 +12,7 @@ import asyncio
 import json
 import logging
 import os
+import time
 from typing import Any
 
 import aiohttp
@@ -214,11 +215,14 @@ class ArboxClient:
         path: str,
         body: dict | None = None,
         _retry: bool = True,
+        _not_after: float | None = None,
     ) -> Any:
         if not self._access_token:
             await self.login()
         session = await self._ensure_session()
         failed_token = self._access_token   # snapshot: see login(seen_token=)
+        if _not_after is not None and time.time() > _not_after:
+            raise ArboxError("Waitlist acceptance cutoff passed")
         try:
             async with session.request(
                 method, f"{API_BASE}{path}", json=body, headers=self._headers()
@@ -505,3 +509,12 @@ class ArboxClient:
             {"schedule_stand_by_id": schedule_stand_by_id},
         )
         return r.get("data", {})
+
+    async def approve_standby(self, schedule_id: int, waiting_id: int, *, not_after: float) -> dict:
+        """Accept our allocated offer, using the native member-only payload."""
+        if not self._access_token:
+            raise ArboxError("Waitlist acceptance requires an authenticated connection")
+        result = await self._request("POST", "/api/v2/scheduleStandby/approvalResponse", {
+            "schedule_stand_by_id": waiting_id, "schedule_id": schedule_id, "response": True,
+        }, _retry=False, _not_after=not_after)
+        return result.get("data", {}) if isinstance(result, dict) else {}

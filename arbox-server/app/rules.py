@@ -2723,9 +2723,9 @@ class RulesEngine:
         for m in new:
             text = (m.get("message") or m.get("subject") or "").strip()
             if text:
-                await self.notifier.send(
-                    f"📢 הודעה מהסטודיו:\n{text}", kind="studio"
-                )
+                from .upstream_notices import send_notice
+                await send_notice(self, "boxMessage", m.get("id"),
+                                  f"📢 הודעה מהסטודיו:\n{text}")
             seen.append(m.get("id"))
         if new:
             await self.store.set_meta("seen_box_messages", seen[-100:])
@@ -2738,14 +2738,16 @@ class RulesEngine:
     # ------------------------------------------------------ standby events
 
     async def on_standby_promoted(self, session: dict) -> None:
+        from .upstream_notices import send_notice
         await self.store.log_event(
             "info", "booking",
             f"עלית מרשימת ההמתנה · {fmt_class(session)}",
             "Arbox שחרר לך מקום", session.get("schedule_id"))
-        await self.notifier.send(
+        await send_notice(self, "standbyPromotion", f"{session['schedule_id']}:{session.get('user_booked')}",
             f"🎉 עלית מרשימת ההמתנה! את/ה רשומ/ה ל: "
             f"{session['date']} {_fmt_session(session)}",
             kind="standby",
+            schedule_id=session.get("schedule_id"),
         )
         # Promotion consumes capacity even though no action passed through our
         # booking endpoint. Refresh immediately so the next scheduled class is
@@ -2753,7 +2755,7 @@ class RulesEngine:
         self.spawn_in_studio(self._refresh_memberships_quietly)
 
     async def standby_watch_tick(self) -> None:
-        """Every 5 min: while waitlisted for a near-term class, poll fast.
+        """Every minute: refresh the dates of actual waitlisted classes.
 
         Arbox notifies promotions by Expo push to the phone (we cannot and
         should not intercept that) — so we detect them ourselves: the sync
@@ -2763,11 +2765,9 @@ class RulesEngine:
         so the extra upstream load is zero the rest of the time.
         """
         now = datetime.now()
-        horizon = now + timedelta(hours=48)
         watching = [
             s for s in await self.store.get_sessions(
                 date_from=now.date().isoformat(),
-                date_to=horizon.date().isoformat(),
                 mine=True,
             )
             if s.get("user_in_standby") is not None
@@ -2775,8 +2775,15 @@ class RulesEngine:
         if not watching:
             return
         try:
-            # diff-based promotion detection lives inside the sync
-            await self.syncer.near_term_sync()
+            # This read only updates selected commitments; preserve the
+            # transition here before another refresh consumes its old state.
+            found = await self.syncer.refresh_selected(watching)
+            for old in watching:
+                if old['schedule_id'] not in found:
+                    continue
+                fresh = await self.store.get_session(old['schedule_id'])
+                if fresh and fresh.get('user_booked') is not None:
+                    await self.on_standby_promoted(fresh)
             feed = await self.client.feed()
         except ArboxError as err:
             _LOGGER.warning("Standby watch failed: %s", err)
@@ -2786,11 +2793,16 @@ class RulesEngine:
             return
         seen: list = await self.store.get_meta("seen_standby_approvals", [])
         for a in approvals:
+            if not isinstance(a, dict):
+                continue
             aid = a.get("id")
             if aid in seen:
                 continue
+            if type(aid) not in (int, str) or not str(aid):
+                continue
             seen.append(aid)
-            await self.notifier.send(
+            from .upstream_notices import send_notice
+            await send_notice(self, "standbyEntranceApproval", aid,
                 "⚠️ התפנה מקום בשיעור שאת/ה בהמתנה אליו — "
                 "הסטודיו מחכה לאישור שלך! פתח/י את האפליקציה לאישור הכניסה.",
                 kind="standby",

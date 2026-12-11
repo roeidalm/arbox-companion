@@ -211,6 +211,31 @@ def test_friend_list_uses_selected_client_not_sanitized_discovery_profile(client
     api.profile.assert_not_awaited()
 
 
+def test_real_studio_message_forward_is_verified_and_never_sent_twice(client, booking, monkeypatch):
+    booking.state.settings.update({'upstream_notifications_enabled': True})
+    center = AsyncMock(return_value={'data': [{'id': 42, 'action': 'boxMessage', 'box_fk': 10,
+        'message': 'Real studio update', 'created_at': '2026-12-10T12:00:00Z'}]})
+    monkeypatch.setattr(booking.state.client, 'notification_center', center)
+    send = AsyncMock(return_value=True); monkeypatch.setattr(booking.state.notifier, 'send', send)
+    path = '/api/community/notifications/42/forward'
+    assert client.post(path).status_code == 401
+    first = client.post(path, headers=booking.headers)
+    assert first.status_code == 200 and first.json()['state'] == 'submitted'
+    second = client.post(path, headers=booking.headers)
+    assert second.status_code == 200 and second.json()['state'] == 'duplicate'
+    send.assert_awaited_once()
+    assert 'Real studio update' in send.call_args.args[0]
+    assert '2026-12-10' in send.call_args.args[0]
+    center.return_value['data'][0]['box_fk'] = 11
+    assert client.post(path, headers=booking.headers).status_code == 404
+    center.return_value['data'][0]['box_fk'] = 10
+    center.return_value['data'][0]['removed'] = 1
+    assert client.post(path, headers=booking.headers).status_code == 404
+    booking.state.settings.update({'upstream_notifications_enabled': False})
+    assert client.post(path, headers=booking.headers).status_code == 409
+    assert send.await_count == 1
+
+
 @pytest.mark.asyncio
 async def test_notification_bridge_is_opt_in_seeds_without_flood_and_deduplicates(tmp_path):
     from app.settings import Settings
@@ -230,7 +255,8 @@ async def test_notification_bridge_is_opt_in_seeds_without_flood_and_deduplicate
         e.notifier.send.assert_awaited_once_with('🔔 בקשת חברות\nNew', kind='studio')
         center.return_value['boxMessage'] = [{'id': 888, 'message': 'Already archived separately'}]
         await forward_notifications(e)
-        assert e.notifier.send.await_count == 1
+        await forward_notifications(e)
+        assert e.notifier.send.await_count == 2
     finally:
         await store.close()
 

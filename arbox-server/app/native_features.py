@@ -20,6 +20,7 @@ from pydantic import BaseModel, Field
 from .arbox_client import ArboxError
 from .attendees import avatar_url
 from .studio_context import StudioContextRoute
+from .upstream_notices import send_notice
 
 router = APIRouter(prefix="/api", route_class=StudioContextRoute)
 OFFER_SECONDS = 180
@@ -292,6 +293,37 @@ async def notification_inbox(request: Request, x_api_key: str | None = Header(No
     return {"studio_id": s.syncer.box_id, "notifications": rows, "native_push": False}
 
 
+@router.post("/community/notifications/{notification_id}/forward")
+async def forward_studio_notification(notification_id: int, request: Request,
+                                       x_api_key: str | None = Header(None)):
+    """Forward one freshly verified real studio message at most once.
+
+    An explicit selection can forward historical content without replaying
+    the whole inbox or resetting background seen ids.
+    """
+    s = state_for(request, x_api_key)
+    if not s.settings.upstream_notifications_enabled:
+        raise HTTPException(409, "העברת התראות Arbox כבויה")
+    try:
+        data = await s.client.notification_center()
+    except ArboxError:
+        raise HTTPException(502, "לא ניתן לאמת את הודעת המקור")
+    source_rows = data.get("data")
+    if not isinstance(source_rows, list):
+        raise HTTPException(502, "מבנה מרכז ההתראות אינו מוכר")
+    raw = next((row for row in source_rows if isinstance(row, dict)
+                and row.get("id") == notification_id and row.get("action") == "boxMessage"
+                and row.get("box_fk") == s.syncer.box_id), None)
+    projected = notifications({"data": [raw]}) if raw else []
+    if not projected:
+        raise HTTPException(404, "הודעת המקור אינה זמינה בסטודיו הנבחר")
+    row = projected[0]
+    result = await send_notice(s.rules_engine, "boxMessage", row["id"],
+        "📢 הודעה מהסטודיו:\n" + row["message"] +
+        ("\n\nתאריך הודעת המקור: " + row["created_at"] if row["created_at"] else ""))
+    return {"studio_id": s.syncer.box_id, "notification_id": notification_id, **result}
+
+
 async def forward_notifications(engine):
     """Opt-in five-minute inbox bridge; leave the phone's Expo token untouched.
 
@@ -307,23 +339,27 @@ async def forward_notifications(engine):
     except ArboxError:
         await engine.store.log_event("warn", "studio", "מרכז התראות Arbox אינו זמין", "ננסה לקרוא שוב במחזור הבא")
         return
-    # boxMessage has its own durable archive and delivery path already.
-    rows = [row for row in rows if row["kind"] != "boxMessage"]
-    ids = [f"{row['kind']}:{row['id']}" for row in rows]
-    seen = await engine.store.get_meta(key)
-    if seen is None:
-        await engine.store.set_meta(key, list(dict.fromkeys(ids)))
-        return
-    for row, identifier in zip(rows, ids):
-        if identifier in seen:
+    # Personal boxMessage reminders can be absent from the public studio feed.
+    # Seed that newly covered group separately on existing installations.
+    # Standby offers have one dedicated consumer, with their own routing kind.
+    groups = [(key, [r for r in rows if r["kind"] not in ("boxMessage", "standbyEntranceApproval")]),
+              (key + ":boxMessage", [r for r in rows if r["kind"] == "boxMessage"])]
+    for group_key, group in groups:
+        ids = [f"{row['kind']}:{row['id']}" for row in group]
+        seen = await engine.store.get_meta(group_key)
+        if seen is None:
+            await engine.store.set_meta(group_key, list(dict.fromkeys(ids)))
             continue
-        seen = [*seen, identifier]
-        await engine.store.set_meta(key, seen)
-        delivered = await engine.notifier.send("🔔 " + row["title"] +
-            ("\n" + row["message"] if row["message"] else ""), kind="studio")
-        if not delivered:
-            await engine.store.log_event("warn", "studio", "לא אושרה מסירת התראת Arbox",
-                                         "העדכון זמין במרכז ההתראות; לא נשלחת הודעה כפולה")
+        for row, identifier in zip(group, ids):
+            if identifier in seen:
+                continue
+            seen = [*seen, identifier]
+            await engine.store.set_meta(group_key, seen)
+            result = await send_notice(engine, row["kind"], row["id"], "🔔 " + row["title"] +
+                ("\n" + row["message"] if row["message"] else ""))
+            if result["state"] == "unconfirmed":
+                await engine.store.log_event("warn", "studio", "לא אושרה מסירת התראת Arbox",
+                                             "העדכון זמין במרכז ההתראות; לא נשלחת הודעה כפולה")
 
 
 SHOP_KINDS = ("plan", "session", "trial", "regular", "item")

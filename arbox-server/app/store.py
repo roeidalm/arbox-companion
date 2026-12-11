@@ -2230,6 +2230,13 @@ class Store:
             r = await cur.fetchone()
         return json.loads(r[0]) if r else default
 
+    async def claim_notice(self, key: str, receipt: dict) -> bool:
+        """Atomically reserve an upstream event before attempting delivery."""
+        cur = await self.db.execute("INSERT OR IGNORE INTO meta(key,value) VALUES(?,?)",
+                                    (key, json.dumps(receipt)))
+        await self.db.commit()
+        return cur.rowcount == 1
+
     async def set_meta(self, key: str, value: Any) -> None:
         if (self._studio_metadata and self._legacy_meta_box is None and key == 'identity'
                 and isinstance(value, dict) and value.get('box_id')):

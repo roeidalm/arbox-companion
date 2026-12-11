@@ -122,6 +122,7 @@ def _clean_reason(code: str | None, text: str | None) -> tuple[str, str | None]:
 
 
 class RuleBody(BaseModel):
+    booking_strategy: Literal["membership", "free_service"] = "membership"
     recurrence_weeks: int = Field(1, ge=1, le=8)
     recurrence_anchor: date | None = None
     confirm_unmatched: bool = False
@@ -1261,6 +1262,7 @@ async def events(request: Request, level: str | None = None,
 # ------------------------------------------------------------- watchlist
 
 class WatchBody(BaseModel):
+    booking_strategy: Literal["membership", "free_service"] = "membership"
     schedule_id: int
     allow_standby: bool = True
     # set only after the user is shown the conflict and confirms — a vacation
@@ -1333,13 +1335,15 @@ async def add_watch(request: Request, body: WatchBody,
                 "confirm_kind": "vacation",
                 "conflict": conflict,
             }
+        if body.booking_strategy == "free_service" and body.membership_user_id is not None:
+            raise HTTPException(422, "מסלול 0 ₪ אינו משתמש במנוי")
         if body.membership_user_id:
             active = await s.rules_engine._active_memberships(sess.get("date"))
             if not any(m.get("id") == body.membership_user_id for m in active):
                 raise HTTPException(
                     422, "selected membership is not valid on the class date")
         await s.store.watch(body.schedule_id, body.allow_standby,
-                            body.ignore_vacation, body.membership_user_id)
+                            body.ignore_vacation, body.membership_user_id, body.booking_strategy)
         await s.rules_engine.review_plans()
         await s.rules_engine.schedule_openings()   # arm the exact-moment job now
         # if the window is already open there is no reason to wait for a tick

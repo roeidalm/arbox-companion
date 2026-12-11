@@ -3,6 +3,14 @@
 This file describes user-facing changes. Published artifacts and generated commit
 lists are available in [GitHub Releases](https://github.com/roeidalm/arbox-companion/releases).
 
+## 1.70.0
+
+- Opt into a zero-price single-class booking strategy for recurring rules or individual scheduled classes. Revalidate the exact studio, occurrence, service offer, price and registration window before writing. Never substitute a membership, paid purchase or membership waitlist. Individual pins take priority over recurring rules; conflicting rule strategies pause for review.
+- Reserve no membership entries for a selected free strategy, while clearly labelling it as awaiting offer verification. Only a verified booking receipt records zero entry cost. Persist uncertain writes to prevent repeated purchases across ticks, restarts and the manual booking path.
+- Preview each occurrence's saved and draft waitlist policy against the server clock, studio timezone and inclusive hours threshold. Inheritance and immediate automatic approval remain explicit choices; drafts do not change the active policy.
+- Add read-only diagnostics for the latest waitlist poll, failures, per-class decisions, active channels, source deduplication and linked Discord provider receipts. Queued, unconfirmed and provider-confirmed messages are distinguished. Opening diagnostics never books or resends.
+- Integration 3.10.0 includes both interfaces and fixed permission-checked API routes. Preserve existing booking strategies, studio/class acceptance policies and notification channel settings.
+
 ## 1.69.2
 
 - Release a stuck registration hold only after both the class and attempt are at least a day old, two scoped calendar reads explicitly show no booking or waitlist, and fresh membership histories show no registration or late charge. Keep incomplete, changed or conflicting evidence unresolved.

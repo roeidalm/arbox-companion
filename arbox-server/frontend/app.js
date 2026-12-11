@@ -123,6 +123,7 @@ function chooseReason(title, hint = "") {
 async function loadWatchlist() {
   try {
     const d = await api("/api/watchlist");
+    state.watchEntries = new Map(d.watchlist.filter(w => !w.result).map(w => [w.schedule_id, w]));
     state.watchlist = new Set(
       d.watchlist.filter((w) => !w.result).map((w) => w.schedule_id));
     state.membershipOverrides = new Map(
@@ -270,8 +271,10 @@ async function toggleWatch(s, btn) {
       toast("הסימון בוטל");
     } else {
       const studio = state.selectedStudioId;
-      const membershipId = state.membershipOverrides.get(s.schedule_id) || null;
-      const request = { schedule_id: s.schedule_id, allow_standby: true,
+      const booking_strategy = await ArboxNative.chooseAutomation({document, studio, getStudio:() => state.selectedStudioId});
+      if (!booking_strategy) {btn.disabled = false; return;}
+      const membershipId = booking_strategy === 'free_service' ? null : state.membershipOverrides.get(s.schedule_id) || null;
+      const request = { schedule_id: s.schedule_id, booking_strategy, allow_standby: booking_strategy !== 'free_service',
                         membership_user_id: membershipId };
       let r;
       // Vacation and quota are independent gates. A class can need both
@@ -791,7 +794,7 @@ function gotoDay(d) {
 
 function calendarStatus(s) {
   if (s.user_in_standby != null && s.user_booked == null) return {cls:'standby',title:'בהמתנה',icon:'◷'};
-  if (s.user_booked == null && s.planning && s.planning.state !== 'ready') return {cls:'review',title:'דורש בדיקה',icon:'⚠'};
+  if (s.user_booked == null && s.planning && !['ready', 'free_pending'].includes(s.planning.state)) return {cls:'review',title:'דורש בדיקה',icon:'⚠'};
   if (s.user_booked != null) return {
     icon: "✓", cls: "booked", title: "רשום/ה לשיעור",
   };
@@ -1110,6 +1113,7 @@ function renderSession(s) {
   if (act) btns.appendChild(act);
   row2.appendChild(btns);
   el.appendChild(row2);
+  const strategyButton = automationStrategyButton(s); if (strategyButton) el.append(strategyButton);
   const standbyPolicy = standbyPolicyButton(s);
   if (standbyPolicy) el.append(standbyPolicy);
   return el;
@@ -1121,6 +1125,26 @@ function renderSession(s) {
 // carries the state instead. One predicate, so the two can never disagree and
 // render both a "מתוזמן ⏳" badge and a "✓ מתוזמן" button on the same card.
 const pinIsStatus = () => state.view === "mine";
+
+function automationStrategyButton(s) {
+  if (!state.apiKey || !(s.watched || s.planning_source === 'autobook' || state.watchlist.has(s.schedule_id)) || s.user_booked != null || s.user_in_standby != null || ['uncertain','session_changed'].includes(s.planning?.state)) return null;
+  const button = document.createElement('button'); button.textContent = 'מסלול הרשמה לשיעור הזה';
+  button.onclick = async () => {
+    const studio = state.selectedStudioId, watch = state.watchEntries?.get(s.schedule_id);
+    const strategy = await ArboxNative.chooseAutomation({document, studio, getStudio:() => state.selectedStudioId, selected:watch?.booking_strategy || s.planning?.booking_strategy || 'membership'});
+    if (!strategy) return;
+    const payload = {schedule_id:s.schedule_id, booking_strategy:strategy, membership_user_id:strategy === 'free_service' ? null : watch?.membership_user_id || null,
+      allow_standby: strategy !== 'free_service' && (watch?.allow_standby ?? true), ignore_vacation:!!watch?.ignore_vacation};
+    try {
+      let result = await api('/api/watchlist', {method:'POST', headers:{'X-Arbox-Studio-Id':String(studio)}, body:JSON.stringify(payload)});
+      if (result.needs_confirm && await confirmSchedule(result.conflict)) result = await api('/api/watchlist', {method:'POST', headers:{'X-Arbox-Studio-Id':String(studio)}, body:JSON.stringify({...payload,ignore_vacation:true})});
+      if (!result.ok) return;
+      toast('מסלול ההרשמה נשמר לשיעור הזה'); await loadWatchlist();
+      if (state.view === 'mine') await loadMine(); else await loadSchedule();
+    } catch(error) {toast(error.message);}
+  };
+  return button;
+}
 
 function membershipPicker(s, act) {
   const eligible = eligibleMemberships(s);
@@ -1160,7 +1184,7 @@ function membershipPicker(s, act) {
 function statusBadge(s) {
   const b = document.createElement("span");
   b.className = "badge";
-  if (s.planning && s.planning.state !== 'ready' && s.user_booked == null && s.user_in_standby == null) {
+  if (s.planning && !['ready', 'free_pending'].includes(s.planning.state) && s.user_booked == null && s.user_in_standby == null) {
     b.className += ' blocked'; b.textContent = '⚠ דורש בדיקה'; b.title = s.planning.reason; return b;
   }
   if (s.user_booked != null) { b.classList.add("booked"); b.textContent = "רשום ✓"; }
@@ -1563,9 +1587,9 @@ async function renderMineData(data, studio, quotaLoad) {
       t2.append(label);
     }
     grow.append(t1, t2);
-    if (s.planning && s.planning.state !== 'ready') {
+    if (s.planning && !['ready', 'free_pending'].includes(s.planning.state)) {
       const note = document.createElement('p');
-      note.textContent = [s.planning.reason, s.planning.state === 'session_changed' ? '' : membershipName(s.planning.membership_user_id)].filter(Boolean).join(' · ');
+      note.textContent = [s.planning.reason, ['session_changed', 'free_pending'].includes(s.planning.state) ? '' : membershipName(s.planning.membership_user_id)].filter(Boolean).join(' · ');
       note.className = 'planning-warning';
       grow.append(note);
       if (s.planning.state === 'session_changed') {
@@ -1573,6 +1597,8 @@ async function renderMineData(data, studio, quotaLoad) {
         grow.append(paused, confirmChangedWorkout(s));
       }
     }
+    if (s.planning?.state === 'free_pending') {const note = document.createElement('p'); note.className = 'hint'; note.textContent = s.planning.reason; grow.append(note);}
+    const strategyButton = automationStrategyButton(s); if (strategyButton) grow.append(strategyButton);
     const assigned = s.planning?.membership_user_id ?? s.membership_user_id;
     if (s.entry_cost === 0 || assigned) { const membership = document.createElement('small'); membership.className = 'mine-membership'; membership.textContent = s.entry_cost === 0 ? 'שיעור בודד · ללא ניקוב' : membershipName(assigned); grow.append(membership); }
     if (s.planning?.state === 'uncertain') {
@@ -1602,9 +1628,9 @@ async function renderMineData(data, studio, quotaLoad) {
     const act = uncertain ? null : s.planning_source === "autobook" ? occurrenceSkipButton(s) : actionButton(s);
     const pick = uncertain || s.planning_source === "autobook" ? null : membershipPicker(s, act);
     if (act) { if (s.user_booked != null) act.textContent = 'ביטול הרשמה'; c.appendChild(act); }
-    if (!['uncertain','session_changed'].includes(s.planning?.state) && s.user_booked == null && s.user_in_standby == null && (pick || s.planning)) {
+    if (!['uncertain','session_changed','free_pending'].includes(s.planning?.state) && s.user_booked == null && s.user_in_standby == null && (pick || s.planning)) {
       const check = document.createElement('details'); check.className = 'mine-check';
-      const heading = document.createElement('summary'); heading.textContent = s.planning && s.planning.state !== 'ready' ? 'בדיקה כאן' : 'בחירת מנוי לאימון';
+      const heading = document.createElement('summary'); heading.textContent = s.planning && !['ready', 'free_pending'].includes(s.planning.state) ? 'בדיקה כאן' : 'בחירת מנוי לאימון';
       check.append(heading);
       let loaded = false;
       check.ontoggle = async () => {
@@ -2817,6 +2843,7 @@ function resetRuleForm() {
   $("#ruleFrom").value = "";
   $("#ruleTo").value = "";
   $("#ruleMode").value = "notify";
+  $("#ruleStrategy").value = "membership";
   ruleSel.coaches.clear(); ruleSel.categories.clear(); ruleSel.weekdays.clear();
   $("#ruleFormTitle").textContent = "אוטומציה חדשה";
   $("#ruleSave").textContent = "שמור אוטומציה";
@@ -2855,6 +2882,7 @@ function startEditRule(r) {
   $("#ruleFrom").value = r.time_from || "";
   $("#ruleTo").value = r.time_to || "";
   $("#ruleMode").value = r.mode;
+  $("#ruleStrategy").value = r.booking_strategy || "membership";
   ruleSel.coaches = new Set(r.coaches);
   ruleSel.categories = new Set(r.categories);
   ruleSel.weekdays = new Set(r.weekdays);
@@ -3039,7 +3067,7 @@ async function loadRules() {
     }
     const tag = document.createElement("span");
     tag.className = "mode-tag" + (r.mode === "autobook" ? " autobook" : "");
-    tag.textContent = r.mode === "autobook" ? "🤖 אוטומטי" : "🔔 התראה";
+    tag.textContent = r.mode === "autobook" ? (r.booking_strategy === "free_service" ? "🤖 אוטומטי · 0 ₪" : "🤖 אוטומטי") : "🔔 התראה";
     const edit = document.createElement("button");
     edit.textContent = "✏️";
     edit.title = "ערוך";
@@ -3113,6 +3141,7 @@ async function saveRuleForm(draft) {
       time_from: $("#ruleFrom").value || null,
       time_to: $("#ruleTo").value || null,
       mode: $("#ruleMode").value,
+      booking_strategy: $("#ruleStrategy").value,
       recurrence_weeks: Number($('#ruleRecurrence').value),
       recurrence_anchor: $('#ruleAnchor').value || null,
     };

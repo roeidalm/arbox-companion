@@ -106,6 +106,14 @@ def plan_quota(members: list[dict], commitments: list[dict], plans: list[dict],
         if plan.get('intent_change') and str(sid) not in uncertain:
             states[str(sid)] = {**plan['intent_change'], 'membership_user_id':plan.get('membership_user_id')}
             continue
+        strategy = plan.get('booking_strategy', 'membership')
+        if strategy != 'membership':
+            state = 'uncertain' if str(sid) in uncertain else 'strategy_conflict' if strategy == 'conflict' else 'free_pending'
+            states[str(sid)] = {'state': state, 'membership_user_id': None, 'booking_strategy': strategy,
+                'reason': REASONS['uncertain'] if state == 'uncertain' else
+                'כללים חופפים בחרו מסלולי הרשמה שונים — יש לעדכן את הכללים' if state == 'strategy_conflict' else
+                'נבחר מסלול 0 ₪ ללא ניקוב. ההצעה והמחיר יאומתו עם פתיחת ההרשמה; אין מעבר למנוי רגיל'}
+            continue
         possible = [m for m in members if valid(m, plan["date"])]
         explicit = plan.get("membership_user_id")
         if explicit is not None:
@@ -171,7 +179,7 @@ def plan_quota(members: list[dict], commitments: list[dict], plans: list[dict],
                         "available_after_planned": max(0, available - counts["planned"]) if available is not None else None})
     displayed = [p for p in unique.values() if p["date"][:7] == month]
     unresolved = [p["schedule_id"] for p in displayed if states[str(p["schedule_id"])]["state"] in
-                  ("needs_review", "sync_pending", "unattributed", "uncertain", "session_changed")]
+                  ("needs_review", "sync_pending", "unattributed", "uncertain", "session_changed", "strategy_conflict")]
     uncovered = [p["schedule_id"] for p in displayed if states[str(p["schedule_id"])]["state"] in
                  ("no_capacity", "no_membership")]
     actual = [r for r in commitments if r["date"][:7] == month]
@@ -182,7 +190,8 @@ def plan_quota(members: list[dict], commitments: list[dict], plans: list[dict],
         "without_entry": sum(r.get("entry_cost") == 0 for r in actual),
         "reserved": sum(r["commitment"] == "reserved" for r in actual),
         "pending_standby": sum(r["commitment"] == "standby" for r in actual),
-        "planned": sum(str(p["schedule_id"]) in allocations for p in displayed),
+        "planned": sum(str(p["schedule_id"]) in allocations or states[str(p["schedule_id"])]["state"] == "free_pending" for p in displayed),
+        "planned_without_entry": sum(states[str(p["schedule_id"])]["state"] == "free_pending" for p in displayed),
         "planned_total": len(displayed),
         "planned_scheduled": sum(p.get("planning_source") == "scheduled" for p in displayed),
         "planned_autobook": sum(p.get("planning_source") == "autobook" for p in displayed),

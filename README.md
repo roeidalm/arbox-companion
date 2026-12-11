@@ -20,7 +20,7 @@ portal link appears only when Arbox supplies its matching studio/location identi
 the official portal handles paid membership selection and payment. From a class's
 manual registration action, an explicitly offered single-class service at 0 ₪ can
 be selected without spending a membership entry. This is separate from a card,
-and recurring automations continue to use their existing membership selection.
+and existing automations retain their membership selection. From server 1.70.0 / integration 3.10.0, rules and individual scheduled classes can explicitly select **0 ₪ only**. The server verifies the current service and zero price before every registration, reserves no membership entry for that intent, and never falls back to a membership or paid purchase. Per-class schedules take priority over recurring rules. Each occurrence’s waitlist editor previews the saved and unsaved decision using the server clock and studio timezone. **Studio → אבחון המתנה והתראות** shows poll times, decisions, active waitlist channels, suppressed duplicate attempts and linked Discord provider receipts; queued and unconfirmed messages remain distinct from confirmed delivery.
 Settings → Notifications can opt into forwarding new Arbox inbox updates every
 five minutes through the existing channels' **studio messages** kind. Initial
 history is not resent and Moveom's device push registration is untouched.

@@ -29,6 +29,7 @@ READS = {
     "class_standby_policy": ("/schedule/{id}/standby-policy", {"schedule_id", "studio_id"}),
     "community_friends": ("/community/friends", {"query", "studio_id"}),
     "community_notifications": ("/community/notifications", {"studio_id"}),
+    "diagnostics": ("/diagnostics", {"studio_id"}),
     "community_standby_policy": ("/standby-policy", {"studio_id"}),
     "community_shop": ("/community/shop", {"studio_id"}),
     "community_shop_detail": ("/community/shop/{id}", {"product_id", "studio_id"}),
@@ -50,14 +51,14 @@ ACTIONS = {
     "standby": ("POST", "/standby", None, {"schedule_id", "membership_user_id"}),
     "cancel": ("POST", "/cancel", None, {"schedule_id", "booking_id", "late_cancel", "reason_code", "reason_text"}),
     "refresh": ("POST", "/refresh", None, set()),
-    "watch": ("POST", "/watchlist", None, {"schedule_id", "allow_standby", "ignore_vacation", "confirm_over_quota", "membership_user_id"}),
+    "watch": ("POST", "/watchlist", None, {"schedule_id", "allow_standby", "ignore_vacation", "confirm_over_quota", "membership_user_id", "booking_strategy"}),
     "unwatch": ("DELETE", "/watchlist/{id}", "schedule_id", set()),
     "watch_membership": ("PUT", "/watchlist/{id}/membership", "schedule_id", {"membership_user_id"}),
     "skip": ("PUT", "/automations/occurrences/{id}/skip", "schedule_id", set()),
     "restore": ("DELETE", "/automations/occurrences/{id}/skip", "schedule_id", set()),
     "attendance": ("PUT", "/history/{id}/attendance", "schedule_id", {"status", "reason_code", "reason_text"}),
     "journal_save": ("PUT", "/journal/{id}", "schedule_id", {"coach_feedback", "class_feedback", "notes", "exercises"}),
-    "rule_save": ("POST", "/rules", None, {"id", "name", "enabled", "coaches", "categories", "weekdays", "time_from", "time_to", "mode", "recurrence_weeks", "recurrence_anchor", "confirm_unmatched"}),
+    "rule_save": ("POST", "/rules", None, {"id", "name", "enabled", "coaches", "categories", "weekdays", "time_from", "time_to", "mode", "booking_strategy", "recurrence_weeks", "recurrence_anchor", "confirm_unmatched"}),
     "rule_skip_period": ("POST", "/rules/{id}/skip-period", "rule_id", {"period_start"}),
     "rule_delete": ("DELETE", "/rules/{id}", "rule_id", set()),
     "vacation_save": ("POST", "/vacations", None, {"id", "date_from", "date_to", "block_notify", "block_autobook"}),
@@ -171,7 +172,7 @@ async def ws_read(hass, connection, msg):
                 raise PanelError("invalid_input", "מזהה אימון או סטודיו לא תקין")
             path = path.format(id=params.pop("schedule_id"))
             expected_studio = params.pop("studio_id")
-        elif msg["resource"].startswith("community_"):
+        elif msg["resource"].startswith("community_") or msg["resource"] == "diagnostics":
             expected_studio = params.pop("studio_id", None)
             if type(expected_studio) is not int or expected_studio < 1:
                 raise PanelError("invalid_input", "מזהה סטודיו לא תקין")

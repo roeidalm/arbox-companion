@@ -11,7 +11,7 @@ import time
 import uuid
 from pathlib import Path
 from .discord_bot import render_bot
-from .notification_context import notification_kind, health_notice
+from .notification_context import notification_kind, health_notice, native_notice
 from urllib.parse import urlsplit, urlunsplit, parse_qsl, urlencode
 import aiohttp
 import aiosqlite
@@ -89,7 +89,11 @@ class DiscordDelivery:
             await self.db.execute("UPDATE delivery SET state='unknown',error='interrupted' WHERE state='sending'")
             await self.db.execute("DELETE FROM delivery WHERE created<? AND state IN ('sent','failed','unknown')",(time.time()-30*86400,))
             await self.db.commit()
-        self.task=asyncio.create_task(self.worker())
+        token = native_notice.set(None)
+        try:
+            self.task=asyncio.create_task(self.worker())
+        finally:
+            native_notice.reset(token)
 
     async def close(self):
         if self.task:

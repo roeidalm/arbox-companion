@@ -447,6 +447,10 @@ class Store:
              "ALTER TABLE sessions ADD COLUMN entry_cost INTEGER"),
             ("sessions", "box_id",
              "ALTER TABLE sessions ADD COLUMN box_id INTEGER"),
+            ("rules", "booking_strategy",
+             "ALTER TABLE rules ADD COLUMN booking_strategy TEXT NOT NULL DEFAULT 'membership'"),
+            ("watchlist", "booking_strategy",
+             "ALTER TABLE watchlist ADD COLUMN booking_strategy TEXT NOT NULL DEFAULT 'membership'"),
             ("rules", "box_id",
              "ALTER TABLE rules ADD COLUMN box_id INTEGER"),
             ("box_messages", "box_id",
@@ -1005,7 +1009,7 @@ class Store:
         cur = await self.db.execute(
             "SELECT s.schedule_id,s.date,s.start_time,s.end_time,"
             "s.category_id,s.category_name,s.coach_name,s.registration_opens,"
-            "w.membership_user_id,w.ignore_vacation,w.created_at "
+            "w.membership_user_id,w.ignore_vacation,w.created_at,w.booking_strategy "
             "FROM watchlist w JOIN sessions s ON s.schedule_id=w.schedule_id "
             "WHERE w.result IS NULL AND s.date>=? AND s.date<=? "
             "AND (? IS NULL OR s.box_id=?) "
@@ -1664,6 +1668,7 @@ class Store:
             "time_from": rule.get("time_from"),
             "time_to": rule.get("time_to"),
             "mode": rule.get("mode", "notify"),
+            "booking_strategy": rule.get("booking_strategy", "membership"),
             "recurrence_weeks": rule.get("recurrence_weeks", 1),
             "recurrence_anchor": rule.get("recurrence_anchor"),
         }
@@ -1834,7 +1839,8 @@ class Store:
 
     async def watch(self, schedule_id: int, allow_standby: bool = True,
                     ignore_vacation: bool = False,
-                    membership_user_id: int | None = None) -> None:
+                    membership_user_id: int | None = None,
+                    booking_strategy: str = "membership") -> None:
         session = await self.get_session(schedule_id)
         if session:
             await self.remember_intent(session, 'scheduled')
@@ -1846,13 +1852,14 @@ class Store:
                 (schedule_id, self.active_box_id or 0))
         await self.db.execute(
             "INSERT INTO watchlist (schedule_id, allow_standby, ignore_vacation, "
-            "membership_user_id) VALUES (?, ?, ?, ?) "
+            "membership_user_id,booking_strategy) VALUES (?, ?, ?, ?, ?) "
             "ON CONFLICT(schedule_id) DO UPDATE SET "
             "allow_standby=excluded.allow_standby, "
             "ignore_vacation=excluded.ignore_vacation, "
-            "membership_user_id=excluded.membership_user_id, result=NULL",
+            "membership_user_id=excluded.membership_user_id, "
+            "booking_strategy=excluded.booking_strategy, result=NULL",
             (schedule_id, int(allow_standby), int(ignore_vacation),
-             membership_user_id),
+             membership_user_id, booking_strategy),
         )
         await self.db.commit()
 
@@ -1877,7 +1884,7 @@ class Store:
         self, schedule_id: int, membership_user_id: int | None,
     ) -> bool:
         cur = await self.db.execute(
-            "UPDATE watchlist SET membership_user_id=? "
+            "UPDATE watchlist SET membership_user_id=?,booking_strategy='membership' "
             "WHERE schedule_id=? AND result IS NULL",
             (membership_user_id, schedule_id))
         await self.db.commit()

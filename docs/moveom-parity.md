@@ -149,3 +149,12 @@ Verified locally:
 The browser fixture was updated to the current filter buttons, radio-based
 membership repair, required Discord settings shape and current-day navigation;
 its requests remain synthetic and off-origin traffic is blocked.
+
+
+### Explicit free automation, preview and diagnostics (1.70.0 / HA 3.10.0)
+
+`booking_strategy` defaults to `membership` for all existing rules and pins. `free_service` opts into the recovered zero-price service branch, never a paid `payLater` purchase or a membership fallback. Each attempt re-reads the exact occurrence and validates service/location, explicit zero price, window and own registration. Full classes remain pending rather than joining with a product ID. A per-occurrence pin takes priority over recurring rules; conflicting recurring strategies block. Free intents reserve no membership entries but are labelled `free_pending` until verified. Uncertain writes share the durable guard with manual single-class purchases.
+
+Occurrence policy responses now include a hypothetical preview using the server's UTC instant and studio timezone. It predicts acceptance only if the studio allocates a valid offer; it never infers an allocation from free seats. Unsaved draft calculations are local and issue no booking request.
+
+`GET /api/diagnostics` requires the account credential and active studio context. It reads poll heartbeats, scoped decisions and bounded source receipts without native requests or writes. New native source receipts carry their opaque source identity into Discord's durable delivery queue; only a matching provider message receipt counts as confirmed delivery. Submitted/queued/unknown remain separate states. Historical unlinked receipts are not retroactively claimed as delivered. Deduplication records attempts suppressed across native feed/inbox paths and restarts. No complete rosters, credentials, webhook URLs or private message bodies are exposed.

@@ -106,6 +106,28 @@ def instant(value, tz):
     return result.astimezone(timezone.utc)
 
 
+def preview(engine, local, policy):
+    """Hypothetical allocated offer now; not evidence of a vacant place."""
+    moment = now()
+    result = {'server_now': moment.isoformat(), 'timezone': engine.settings.timezone,
+              'decision': 'notify', 'reason': 'לפי הבחירה השמורה תישלח הודעה לאישור ידני',
+              'hypothetical': True}
+    try:
+        start = instant(f"{local['date']}T{local['start_time']}", ZoneInfo(engine.settings.timezone))
+    except (ValueError, TypeError, KeyError):
+        return {**result, 'reason': 'לא ניתן לאמת את זמן השיעור — נדרש אישור ידני'}
+    cutoff = start - timedelta(hours=policy['min_hours_before'])
+    result.update(start_at=start.isoformat(), cutoff_at=cutoff.isoformat(),
+                  hours_until_start=(start - moment).total_seconds() / 3600)
+    if start <= moment:
+        result.update(decision='inactive', reason='השיעור כבר התחיל — לא יבוצע אישור אוטומטי')
+    elif policy['mode'] == 'always' or policy['mode'] == 'before_cutoff' and moment <= cutoff:
+        result.update(decision='auto', reason='לפי הבחירה השמורה הצעה תקפה תאושר אוטומטית כעת')
+    elif policy['mode'] == 'before_cutoff':
+        result['reason'] = 'חלף סף השעות שבחרת — תישלח הודעה לאישור ידני'
+    return result
+
+
 def positive(value):
     return type(value) is int and value > 0
 
@@ -161,24 +183,33 @@ def offer_key(engine, local, pending):
 async def announce(engine, local, pending, key, reason=""):
     tz = ZoneInfo(engine.settings.timezone)
     deadline = pending["deadline"].astimezone(tz)
-    await send_notice(engine, "standbyOffer", key,
+    from .standby_diagnostics import decision
+    result = await send_notice(engine, "standbyOffer", key,
         f"⚠️ התפנה מקום · {local.get('category_name') or 'שיעור'}\n"
         f"{local['date']} · {local.get('start_time', '')[:5]}\n"
         f"נדרש אישור ידני באפליקציית הסטודיו עד {deadline:%d/%m %H:%M}.\n"
         f"{reason or 'לפי הבחירה שלך, לא בוצע אישור אוטומטי.'}",
         kind="standby", schedule_id=local["schedule_id"])
+    await decision(engine, local, "manual", reason=reason or "לפי הבחירה שלך נדרש אישור ידני",
+                   deadline=pending["deadline"].isoformat(), notification=result["state"])
 
 
 async def process_offers(engine, watching, raw_rows):
     """The caller holds the same studio/booking lock as API policy changes."""
     if not raw_rows:
         return
+    from .standby_diagnostics import decision
     account = scope(engine)
     for local in watching:
         policy = (await class_policy(engine, local))['effective_policy']
         raw = next((r for r in raw_rows if r.get("id") == local["schedule_id"]), None)
+        if raw and raw.get('user_booked') is not None:
+            await decision(engine, local, 'booked', reason='ההרשמה מאומתת בלוח הסטודיו')
+            continue
         pending = offer(engine, raw, local)
         if not pending:
+            await decision(engine, local, 'waiting' if raw else 'unavailable',
+                reason='אין כרגע הצעה מאומתת שמחכה לאישור' if raw else 'השיעור לא נמצא בבדיקה האחרונה')
             # Native shape/time changes must fall back to a manual notice,
             # rather than guessing a deadline or approving somebody else.
             own = next((r for r in ((raw or {}).get("schedule_stand_by") or [])
@@ -188,16 +219,19 @@ async def process_offers(engine, watching, raw_rows):
             if own and raw.get("user_booked") is None:
                 try:
                     if instant(own.get("time_to_approval"), ZoneInfo(engine.settings.timezone)) <= now():
+                        await decision(engine, local, "expired", reason="מועד האישור של ההצעה חלף")
                         continue
                 except (ValueError, TypeError):
                     pass
                 key = hashlib.sha256(json.dumps([account, local["schedule_id"],
                     local.get("user_in_standby"), own.get("time_to_approval")]).encode()).hexdigest()
+                await decision(engine, local, "unverified_offer", reason="פרטי הצעת הסטודיו אינם ניתנים לאימות")
                 await send_notice(engine, "standbyOffer", key,
                     "⚠️ הסטודיו מחכה לאישור שלך להצעה מרשימת ההמתנה. "
                     "לא ניתן לאמת את פרטי ההצעה; פתחו את אפליקציית הסטודיו ובדקו את המועד לפני אישור.", kind="standby")
             continue
         key = offer_key(engine, local, pending)
+        await decision(engine, local, "offer", deadline=pending["deadline"].isoformat())
         if not allowed(policy, pending, now()):
             await announce(engine, local, pending, key,
                 "השיעור קרוב יותר מסף השעות שבחרת; לא בוצע אישור אוטומטי."
@@ -255,4 +289,5 @@ async def process_offers(engine, watching, raw_rows):
             await announce(engine, local, pending, key,
                 "לא התקבל אישור הרשמה ודאי. בדקו באפליקציית הסטודיו; לא יישלח ניסיון אוטומטי נוסף להצעה הזאת.")
             continue
+        await decision(engine, local, "auto_booked", reason="התקבל אישור הרשמה מהסטודיו", receipt="booked")
         await engine.on_standby_promoted(await engine.store.get_session(local["schedule_id"]))

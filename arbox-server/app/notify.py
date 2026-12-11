@@ -30,7 +30,7 @@ from typing import Awaitable, Callable
 
 import aiohttp
 
-from .notification_context import notification_kind, health_notice, routed
+from .notification_context import notification_kind, health_notice, routed, native_notice
 from .settings import Settings
 from .discord_notify import DiscordDelivery, DiscordDeliveryError, CHANNELS
 from .discord_bot import DiscordBot
@@ -346,7 +346,7 @@ class Notifier:
                     await self._send_telegram(text, buttons, **extra,
                         **({'bold_lines': telegram_bold} if telegram_bold else {}))
                 elif name == 'discord':
-                    await self.discord_delivery.deliver(text, buttons, **extra)
+                    await self.discord_delivery.deliver(text, buttons, **({"event_id": native_notice.get()} if native_notice.get() else {}), **extra)
                 else:
                     await self._send_ha(text, buttons, **extra)
                 accepted += 1

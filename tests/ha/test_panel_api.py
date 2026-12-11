@@ -24,6 +24,7 @@ class PanelTests(unittest.IsolatedAsyncioTestCase):
                 ('community_shop_detail', '/community/shop/42', {'product_id': 42}),
                 ('community_notifications', '/community/notifications', {}),
                 ('community_standby_policy', '/standby-policy', {}),
+                ('diagnostics', '/diagnostics', {}),
             ]:
                 await api.ws_read.__wrapped__(self.hass, self.conn, {
                     'id': 1, 'entry_id': 'one', 'resource': resource,
@@ -41,6 +42,24 @@ class PanelTests(unittest.IsolatedAsyncioTestCase):
                 'id': 3, 'entry_id': 'one', 'action': 'single_class', 'studio_id': 8,
                 'data': {'schedule_id': 123, 'token': 'opaque'}})
             self.assertEqual(calls[-1], ('POST', '/schedule/123/single-class', (8,), {'data': {'token': 'opaque'}}))
+
+    async def test_free_strategy_crosses_only_fixed_write_routes_and_diagnostics_rejects_stale_studio(self):
+        calls = []
+        async def request(server, method, path, *args, **kwargs):
+            calls.append((method, path, args, kwargs))
+            return {'studio_id': 8} if path == '/panel/context' else {'ok': True}
+        self.entry.options[api.ACTION_USERS] = ['user']
+        with patch.object(api, 'request', request):
+            await api.ws_action.__wrapped__(self.hass, self.conn, {'id': 2, 'entry_id': 'one',
+                'action': 'watch', 'studio_id': 8, 'data': {'schedule_id': 123, 'booking_strategy': 'free_service'}})
+            self.assertEqual(calls[-1][3]['data']['booking_strategy'], 'free_service')
+            await api.ws_action.__wrapped__(self.hass, self.conn, {'id': 3, 'entry_id': 'one',
+                'action': 'rule_save', 'studio_id': 8, 'data': {'name': 'Free', 'booking_strategy': 'free_service'}})
+            self.assertEqual(calls[-1][3]['data']['booking_strategy'], 'free_service')
+            await api.ws_read.__wrapped__(self.hass, self.conn, {'id': 4, 'entry_id': 'one',
+                'resource': 'diagnostics', 'params': {'studio_id': 9}})
+            self.assertEqual(self.conn.send_error.call_args.args[1], 'conflict')
+            self.assertFalse(any(c[1] == '/diagnostics' for c in calls))
 
     async def test_shop_details_reject_invalid_product_and_stale_studio(self):
         self.entry.options[api.VIEW_USERS] = ['user']

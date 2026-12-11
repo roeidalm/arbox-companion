@@ -175,3 +175,40 @@ test('notification inbox displays only known read state and rejects unsafe porta
   await host.children[2].children[2].onclick();
   assert.equal(descend(doc.body).some(n => n.tagName === 'a'), false);
 });
+
+test('hypothetical preview uses the server clock and inclusive threshold, including immediate acceptance', () => {
+  const {previewDecision} = require('../frontend/native-features.js');
+  const preview = {server_now:'2026-12-12T12:00:00Z', start_at:'2026-12-12T16:00:00Z'};
+  assert.match(previewDecision(preview,{mode:'before_cutoff',min_hours_before:4}), /תאושר אוטומטית/);
+  assert.match(previewDecision(preview,{mode:'before_cutoff',min_hours_before:4},1), /אישור ידני/);
+  assert.match(previewDecision(preview,{mode:'always',min_hours_before:720},4*3600000-1), /תאושר אוטומטית/);
+  assert.match(previewDecision(preview,{mode:'always',min_hours_before:0},4*3600000), /כבר התחיל/);
+  assert.match(previewDecision(preview,{mode:'before_cutoff',min_hours_before:''}), /סף שעות תקין/);
+});
+
+test('class preview updates draft without writing and retains the saved decision until save', async () => {
+  const doc = document(), calls = [];
+  const response = {...classView(), preview:{server_now:'2099-12-12T12:00:00Z', start_at:'2099-12-12T16:00:00Z'}};
+  const ui = openStandbyPolicy({document:doc, session:{schedule_id:701},getStudio:()=>10,
+    request:async (...args)=>{calls.push(args);return response;}});
+  await ui.ready;
+  const nodes = descend(doc.body), radios = nodes.filter(n=>n.type==='radio');
+  radios[0].checked = false; radios[2].checked = true; radios[2].onchange();
+  assert.match(nodes.find(n=>n.textContent.startsWith('בתצוגה הנוכחית:')).textContent,/תאושר אוטומטית/);
+  assert.match(nodes.find(n=>n.textContent.startsWith('הבחירה השמורה:')).textContent,/אישור ידני/);
+  assert.equal(calls.length,1); ui.close();
+});
+
+test('diagnostics reads scoped evidence and does not turn queued messages into delivery proof', async () => {
+  const doc=document(), host=new Element('section'), calls=[];
+  const ui=mount({document:doc, host, getStudio:()=>10, request:async (...args)=>{calls.push(args);return {
+    studio_id:10,server_now:'2026-12-12T12:00:00Z',timezone:'Asia/Jerusalem',poll:{status:'ok',watching:1},channels:['discord'],waiting:[],
+    notices:[{event_id:'42',event_kind:'reminder',state:'submitted',duplicates:2,discord:[]}]
+  };}});
+  await host.children[2].children[4].onclick();
+  assert.deepEqual(calls, [['/api/diagnostics',10]]);
+  const copies=descend(doc.body).map(n=>n.textContent).join('\n');
+  assert.match(copies,/אין עדיין קבלת מסירה מקושרת/);
+  assert.match(copies,/2 ניסיונות כפולים נחסמו/);
+  ui.close();
+});

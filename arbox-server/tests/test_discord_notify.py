@@ -205,3 +205,41 @@ async def test_alternate_queue_survives_restart_without_rerouting(settings):
         assert '-alternate' in d.http.calls[0][0]
         assert d.audit.call_args.args[2:4]==('log','sent')
     finally:await d.close()
+
+
+@pytest.mark.asyncio
+async def test_native_source_identity_reaches_provider_queue_without_leaking_to_other_messages(settings):
+    from app.notification_context import native_notice
+    settings.update({'discord':{'kinds':['standby']}})
+    notifier = Notifier(settings)
+    notifier.discord_delivery.http = Transport(Response(), Response())
+    token = native_notice.set('native_notice:synthetic-source')
+    try:
+        await notifier.send('Synthetic source',kind='standby')
+    finally:
+        native_notice.reset(token)
+    try:
+        await notifier.send('Independent message',kind='standby')
+        rows = await (await notifier.discord_delivery.db.execute('SELECT event_id,state,message_id FROM delivery ORDER BY created')).fetchall()
+        assert rows[0]['event_id'] == 'native_notice:synthetic-source'
+        assert rows[1]['event_id'] != rows[0]['event_id']
+        assert all(row['state']=='sent' and row['message_id'] for row in rows)
+    finally:
+        await notifier.close()
+
+
+@pytest.mark.asyncio
+async def test_long_lived_discord_worker_does_not_inherit_a_source_receipt(settings):
+    from app.notification_context import native_notice
+    delivery = DiscordDelivery(settings,AsyncMock()); observed=[]
+    async def worker():
+        observed.append(native_notice.get())
+        await asyncio.Event().wait()
+    delivery.worker = worker
+    token = native_notice.set('temporary-source')
+    try:
+        await delivery.start(); await asyncio.sleep(0)
+        assert native_notice.get() == 'temporary-source'
+        assert observed == [None]
+    finally:
+        native_notice.reset(token); await delivery.close()

@@ -8,7 +8,7 @@ import {calendarLinks} from './session-calendar.js?v=1';
 import {filterPicker, workoutSummary} from './filter-picker.js?v=2';
 import './attendees.js?v=4';
 import './cancel-confirmation.js?v=1';
-import './native-features.js?v=4';
+import './native-features.js?v=5';
 
 const TABS = [
   ["overview", "◈", "סקירה"],
@@ -80,7 +80,7 @@ export function sessionStatus(s) {
     return [STATUS[s.status] || s.status, hasFeedback(s) ? "reviewed" : ""];
   if (s.user_booked != null) return ["✓ מוזמן" + (s.entry_cost === 0 ? ' · ללא ניקוב' : ''), "booked"];
   if (s.user_in_standby != null) return ["בהמתנה", "waiting"];
-  if (s.planning && s.planning.state !== 'ready') return ["⚠ דורש בדיקה", "warning"];
+  if (s.planning && !['ready', 'free_pending'].includes(s.planning.state)) return ["⚠ דורש בדיקה", "warning"];
   if (s.watched) return ["⏳ מתוזמן", "planned"];
   if (s.automation_skipped) return ["⏭ דולג הפעם", "skipped"];
   if (s.autobook_blocked_by_vacation) return ["🏖 חופשה", "vacation"];
@@ -606,7 +606,7 @@ export class ArboxAppPanel extends HTMLElement {
     if (this._tab !== "journal" && ["planned", "automatic"].includes(cls) && s.registration_note)
       info.append(node("small", s.registration_note, "planning-note"));
     if (this._tab === 'schedule') {
-      if (s.planning && s.planning.state !== 'ready') info.append(node('small', s.planning.reason, 'warning'));
+      if (s.planning && !['ready', 'free_pending'].includes(s.planning.state)) info.append(node('small', s.planning.reason, 'warning'));
     }
     if (this._tab === "journal")
       info.append(
@@ -696,7 +696,7 @@ export class ArboxAppPanel extends HTMLElement {
     const mid = planning?.membership_user_id ?? s.membership_user_id;
     const member = this._data.summary?.memberships?.find(m => m.id === mid);
     if (s.entry_cost === 0 || member) card.append(node('small', s.entry_cost === 0 ? 'שיעור בודד · ללא ניקוב' : member.plan, 'mine-member muted'));
-    if (planning && planning.state !== 'ready') card.append(node('p', planning.reason, 'mine-reason warning'));
+    if (planning && !['ready', 'free_pending'].includes(planning.state)) card.append(node('p', planning.reason, 'mine-reason warning'));
     const actions = node('div', null, 'mine-actions');
     actions.append(this.attendeesButton(s));
     if (s.user_booked == null) actions.append(this.standbyPolicyButton(s));
@@ -717,7 +717,7 @@ export class ArboxAppPanel extends HTMLElement {
         if (s.watched) actions.append(this.actionButton('ביטול תזמון', 'unwatch', {schedule_id:s.schedule_id}, context));
         else if (s.automation_skipped) actions.append(this.actionButton('החזרת המועד', 'restore', {schedule_id:s.schedule_id}, context));
         else if (s.planning_source === 'autobook' || s.autobook_match) actions.append(this.actionButton('דילוג על המועד', 'skip', {schedule_id:s.schedule_id}, context));
-        actions.append(button(planning && planning.state !== 'ready' ? 'בדיקה כאן' : 'בחירת מנוי לאימון', inspect));
+        actions.append(button(planning && !['ready', 'free_pending'].includes(planning.state) ? 'בדיקה כאן' : 'בחירת מנוי לאימון', inspect));
       }
     }
     card.append(actions, inlineHost); return card;
@@ -1182,6 +1182,11 @@ export class ArboxAppPanel extends HTMLElement {
         throw Error('החיבור השתנה. פתחו את החלון מחדש');
       return result.data;
     }
+    if (url.pathname === '/api/diagnostics' && !options.method) {
+      const result = await this.read('diagnostics', {studio_id:studio});
+      if (entry !== this._entry.entry_id || studio !== this.context().studio_id || result.context?.studio_id !== studio) throw Error('החיבור השתנה. פתחו את החלון מחדש');
+      return result.data;
+    }
     if (url.pathname === '/api/standby-policy') {
       if (options.method === 'PUT')
         return this.act('standby_policy_save', JSON.parse(options.body), this.context(), {close: false});
@@ -1407,7 +1412,7 @@ export class ArboxAppPanel extends HTMLElement {
     }
     if (planning) {
       const label = this._data.summary?.memberships?.find(m => m.id === planning.membership_user_id)?.plan;
-      body.append(node("p", [planning.reason, label].filter(Boolean).join(" · "), planning.state === "ready" ? "muted" : "warning"));
+      body.append(node("p", [planning.reason, label].filter(Boolean).join(" · "), ["ready", "free_pending"].includes(planning.state) ? "muted" : "warning"));
       if (planning.state === 'session_changed') {
         body.append(node('p', 'התכנון מושהה · נדרש אישור מחדש', 'warning'),
           button('אישור האימון המעודכן', () => this.confirm(`${planning.reason}\n\nלהשאיר את התכנון לאימון המעודכן?`,
@@ -1422,6 +1427,18 @@ export class ArboxAppPanel extends HTMLElement {
         return;
       }
     }
+    let strategy;
+    if (s.user_booked == null && s.user_in_standby == null) {
+      strategy = node('select'); strategy.setAttribute('aria-label', 'מסלול הרשמה לשיעור הזה');
+      strategy.append(new Option('המנוי הרגיל', 'membership'), new Option('שיעור בודד ב־0 ₪ בלבד — ללא ניקוב', 'free_service'));
+      const watched = this._data.watchlist?.watchlist?.find(w => w.schedule_id === s.schedule_id && !w.result);
+      strategy.value = watched?.booking_strategy || s.planning?.booking_strategy || 'membership';
+      const wrap = node('label', 'מסלול הרשמה לשיעור הזה', 'field'); wrap.append(strategy); body.append(wrap,
+        node('p', 'מסלול 0 ₪ יאומת מול הסטודיו לפני הרשמה ואינו עובר למנוי או להמתנה באמצעותו.', 'muted'));
+      if (s.watched || s.planning_source === 'autobook') body.append(this.actionButton('שמירת מסלול לשיעור הזה', 'watch', () => ({schedule_id:s.schedule_id,
+        booking_strategy:strategy.value, membership_user_id:strategy.value === 'free_service' ? null : watched?.membership_user_id || null,
+        allow_standby:strategy.value !== 'free_service' && !!watched?.allow_standby, ignore_vacation:!!watched?.ignore_vacation}), context));
+    }
     let membership;
     const members = (this._data.summary?.memberships || []).filter(
       (m) =>
@@ -1430,7 +1447,7 @@ export class ArboxAppPanel extends HTMLElement {
         (!m.end || m.end >= s.date),
     );
     const planned = s.watched || s.planning_source === 'autobook' || s.autobook_match;
-    if (planned && !s.automation_skipped && s.user_booked == null && s.user_in_standby == null) {
+    if (planned && s.planning?.booking_strategy !== 'free_service' && !s.automation_skipped && s.user_booked == null && s.user_in_standby == null) {
       const entry = this._entry.entry_id;
       const current = () => body.isConnected && entry === this._entry.entry_id && context.studio_id === this.context().studio_id && this.canWrite();
       const request = async (action, data) => {
@@ -1523,7 +1540,7 @@ export class ArboxAppPanel extends HTMLElement {
             this.actionButton(
               "תזמון הרשמה עם פתיחת החלון",
               "watch",
-              () => ({ ...payload(), allow_standby: cb.checked }),
+              () => ({ ...payload(), booking_strategy:strategy?.value || 'membership', membership_user_id:strategy?.value === 'free_service' ? null : payload().membership_user_id, allow_standby:strategy?.value !== 'free_service' && cb.checked }),
               context,
             ),
           );
@@ -1597,6 +1614,7 @@ export class ArboxAppPanel extends HTMLElement {
         "time_from",
         "time_to",
         "mode",
+        "booking_strategy",
         "recurrence_weeks",
         "recurrence_anchor",
       ]
@@ -1621,6 +1639,11 @@ export class ArboxAppPanel extends HTMLElement {
     const ml = node("label", "מה יקרה כשמתפנה מקום?", "field");
     ml.append(mode);
     form.append(ml);
+    const strategy = node('select'); strategy.name = 'booking_strategy';
+    strategy.append(new Option('המנוי הרגיל', 'membership'), new Option('שיעור בודד ב־0 ₪ בלבד — ללא ניקוב', 'free_service'));
+    strategy.value = rule.booking_strategy || 'membership';
+    const sl = node('label', 'מסלול הרשמה בהזמנה אוטומטית', 'field'); sl.append(strategy); form.append(sl,
+      node('p', 'במסלול 0 ₪ נבדוק הצעה ומחיר לפני הרשמה. כשאין הצעה חינמית או שהשיעור מלא, נמתין ונודיע. אין מעבר למנוי רגיל או לרכישה בתשלום.', 'muted'));
     const selected = {};
     for (const [key, label] of [
       ["categories", "שיעורים"],
@@ -1691,6 +1714,7 @@ export class ArboxAppPanel extends HTMLElement {
             id: rule.id || null,
             name: name.value.trim(),
             mode: mode.value,
+            booking_strategy: strategy.value,
             recurrence_weeks: Number(cadence.value),
             recurrence_anchor: anchor.value || null,
             enabled: enabled.checked,

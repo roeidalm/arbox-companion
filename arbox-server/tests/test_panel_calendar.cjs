@@ -2,6 +2,7 @@ const test=require('node:test');
 const assert=require('node:assert/strict');
 const fs=require('node:fs');
 const path=require('node:path');
+globalThis.ArboxNative=require('../frontend/native-features.js');
 let source=fs.readFileSync(path.resolve(__dirname,'../../custom_components/arbox/frontend/panel-calendar.js'),'utf8');
 const picker=fs.readFileSync(path.resolve(__dirname,'../frontend/filter-picker.js'),'utf8');
 source=source.replace(/\.\/filter-picker\.js\?v=[\d.]+/,'data:text/javascript;base64,'+Buffer.from(picker).toString('base64'));
@@ -31,5 +32,14 @@ test('status handles null booking fields and distinguishes skipped and vacation 
  assert.equal(calendarStatus({planning_source:'scheduled'}).key,'scheduled');
  assert.equal(calendarStatus({planning_source:'autobook'}).key,'automatic');
  assert.equal(calendarStatus({planning_source:'autobook',planning:{state:'no_capacity'}}).key,'review');
+ assert.equal(calendarStatus({planning_source:'autobook',planning:{state:'free_pending'}}).key,'automatic');
  assert.equal(calendarStatus({planning_source:'uncertain',planning:{state:'uncertain'}}).key,'review');
+});
+
+test('calendar waitlist labels use the actual position without treating unknown as first',async()=>{
+ const {calendarStatus}=await modulePromise;
+ assert.equal(calendarStatus({user_in_standby:42,stand_by_position:3}).label,'בהמתנה · מקום 3');
+ assert.equal(calendarStatus({user_in_standby:42,stand_by_position:1}).label,'בהמתנה · מקום 1');
+ for(const value of [null,undefined,0,-1,NaN,Infinity,true,'3']) assert.equal(calendarStatus({user_in_standby:42,stand_by_position:value}).label,'בהמתנה');
+ assert.equal(calendarStatus({user_booked:99,user_in_standby:null,stand_by_position:3}).key,'booked');
 });

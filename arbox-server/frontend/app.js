@@ -793,7 +793,7 @@ function gotoDay(d) {
 }
 
 function calendarStatus(s) {
-  if (s.user_in_standby != null && s.user_booked == null) return {cls:'standby',title:'בהמתנה',icon:'◷'};
+  if (s.user_in_standby != null && s.user_booked == null) return {cls:'standby',title:ArboxNative.waitlistLabel(s.stand_by_position),icon:'◷'};
   if (s.user_booked == null && s.planning && !['ready', 'free_pending'].includes(s.planning.state)) return {cls:'review',title:'דורש בדיקה',icon:'⚠'};
   if (s.user_booked != null) return {
     icon: "✓", cls: "booked", title: "רשום/ה לשיעור",
@@ -1190,7 +1190,7 @@ function statusBadge(s) {
   if (s.user_booked != null) { b.classList.add("booked"); b.textContent = "רשום ✓"; }
   else if (s.user_in_standby != null) {
     b.classList.add("standby");
-    b.textContent = `המתנה${s.stand_by_position ? " · " + s.stand_by_position : ""}`;
+    b.textContent = ArboxNative.waitlistLabel(s.stand_by_position);
   } else if (pinIsStatus() && (s.watched || state.watchlist.has(s.schedule_id))) {
     b.classList.add("scheduled");
     b.textContent = "מתוזמן ⏳";

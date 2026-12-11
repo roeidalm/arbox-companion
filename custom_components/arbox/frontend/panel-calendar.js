@@ -15,8 +15,8 @@ export function calendarRange(date, view) {
 }
 export function calendarStatus(s) {
   if(s.user_booked!=null)return {key:'booked',label:'מוזמן',icon:'✓'};
-  if(s.user_in_standby!=null)return {key:'waiting',label:'בהמתנה',icon:'◷'};
-  if(s.planning && s.planning.state !== 'ready')return {key:'review',label:'דורש בדיקה',icon:'⚠'};
+  if(s.user_in_standby!=null)return {key:'waiting',label:globalThis.ArboxNative.waitlistLabel(s.stand_by_position),icon:'◷'};
+  if(s.planning && !['ready','free_pending'].includes(s.planning.state))return {key:'review',label:'דורש בדיקה',icon:'⚠'};
   if(s.watched||s.planning_source==='scheduled')return {key:'scheduled',label:'מתוזמן',icon:'⌛'};
   if(s.automation_skipped)return {key:'skipped',label:'דולג הפעם',icon:'↷'};
   if(s.autobook_blocked_by_vacation)return {key:'vacation',label:'חופשה',icon:'☀'};

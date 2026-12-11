@@ -2755,6 +2755,10 @@ class RulesEngine:
         self.spawn_in_studio(self._refresh_memberships_quietly)
 
     async def standby_watch_tick(self) -> None:
+        async with self._tick_lock:
+            await self._standby_watch_tick()
+
+    async def _standby_watch_tick(self) -> None:
         """Every minute: refresh the dates of actual waitlisted classes.
 
         Arbox notifies promotions by Expo push to the phone (we cannot and
@@ -2777,13 +2781,21 @@ class RulesEngine:
         try:
             # This read only updates selected commitments; preserve the
             # transition here before another refresh consumes its old state.
-            found = await self.syncer.refresh_selected(watching)
+            raw_offers = []
+            found = await self.syncer.refresh_selected(watching, raw_out=raw_offers)
             for old in watching:
                 if old['schedule_id'] not in found:
                     continue
                 fresh = await self.store.get_session(old['schedule_id'])
                 if fresh and fresh.get('user_booked') is not None:
                     await self.on_standby_promoted(fresh)
+            from .standby_policy import process_offers
+            await process_offers(self, watching, raw_offers)
+            # A fresh schedule is authoritative for these actual waitlists.
+            # Do not send another copy from a stale feed card for the same
+            # allocation (or revive an expired card after a real promotion).
+            if raw_offers:
+                return
             feed = await self.client.feed()
         except ArboxError as err:
             _LOGGER.warning("Standby watch failed: %s", err)

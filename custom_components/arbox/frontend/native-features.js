@@ -50,7 +50,7 @@
   }
 
   function mount({document, host, mount: target = document.body, getStudio, request, confirm, toast, canWrite = () => true}) {
-    host.replaceChildren(element(document, 'h2', 'חברים, הודעות וחנות'));
+    host.replaceChildren(element(document, 'h2', 'החשבון באפליקציית הסטודיו'));
     host.append(element(document, 'p', 'נתונים מהחשבון באפליקציית הסטודיו הנבחרת.', 'hint'));
     const buttons = element(document, 'div', undefined, 'dialog-actions'); host.append(buttons);
     let currentDialog = null;
@@ -58,13 +58,64 @@
       currentDialog?.close();
       const studio = getStudio(), dialog = element(document, 'dialog'); currentDialog = dialog;
       dialog.dir = 'rtl'; dialog.className = 'native-dialog';
-      const titles = {friends: 'חברים', notifications: 'מרכז ההתראות של Arbox', shop: 'החנות של הסטודיו'};
+      const titles = {friends: 'חברים', notifications: 'מרכז ההתראות של Arbox', shop: 'החנות של הסטודיו', policy: 'כשמתפנה מקום בהמתנה'};
       dialog.setAttribute('aria-label', titles[kind]);
       const heading = element(document, 'h2', titles[kind]), close = element(document, 'button', 'סגירה');
       close.onclick = () => dialog.close();
       const content = element(document, 'div'), status = element(document, 'p', 'טוען…', 'hint'); status.setAttribute('role', 'status');
       dialog.append(heading, close);
       const current = () => currentDialog === dialog && dialog.open && getStudio() === studio;
+      if (kind === 'policy') {
+        dialog.append(element(document, 'p', 'מה לעשות כשהסטודיו מציע לך מקום בשיעור שכבר נרשמת להמתנה אליו?', 'hint'), status, content);
+        dialog.addEventListener('close', () => {dialog.remove(); if (currentDialog === dialog) currentDialog = null;}, {once: true});
+        target.append(dialog); dialog.showModal();
+        try {
+          const response = await request('/api/standby-policy', studio);
+          if (!current()) return;
+          if (response.studio_id !== studio) throw Error('הסטודיו השתנה. פתחו את החלון מחדש');
+          const form = element(document, 'form'), choices = [];
+          for (const [mode, title, description] of [
+            ['notify', 'הודעה בלבד — אני אאשר', 'לא נאשר את ההצעה עבורך. האישור מתבצע באפליקציית הסטודיו.'],
+            ['always', 'אישור אוטומטי בכל זמן', 'כולל הצעות סמוך לשיעור, גם כשביטול עלול לעלות בניקוב.'],
+            ['before_cutoff', 'אישור אוטומטי עד סף שעות', 'כשנשאר פחות זמן מהסף שבחרת — הודעה בלבד.'],
+          ]) {
+            const label = element(document, 'label', undefined, 'native-option'), radio = element(document, 'input');
+            radio.type = 'radio'; radio.name = 'standby-policy'; radio.value = mode;
+            radio.checked = response.policy.mode === mode; radio.disabled = !canWrite();
+            const copy = element(document, 'span'); copy.append(element(document, 'strong', title), element(document, 'small', description, 'hint'));
+            label.append(radio, copy); form.append(label); choices.push(radio);
+          }
+          const hoursLabel = element(document, 'label', 'לפחות כמה שעות לפני תחילת השיעור?'), hours = element(document, 'input');
+          hours.type = 'number'; hours.min = '0'; hours.max = '720'; hours.step = 'any'; hours.inputMode = 'decimal';
+          hours.value = String(response.policy.min_hours_before); hours.setAttribute('aria-label', 'סף שעות לפני השיעור');
+          const setHours = () => {hours.disabled = !canWrite() || !choices[2].checked;};
+          for (const radio of choices) radio.onchange = setHours;
+          setHours(); hoursLabel.append(hours); form.append(hoursLabel,
+            element(document, 'p', 'לדוגמה: סף של 4 שעות מאפשר אישור 5 שעות לפני השיעור, אבל שעה לפני תישלח רק הודעה. ההגדרה נשמרת בנפרד לחשבון ולסטודיו הזה. התראות נשלחות לערוצים הפעילים שהגדרת.', 'hint'),
+            element(document, 'p', 'אם הסטודיו עצמו משבץ אוטומטית בלי לבקש אישור, ההגדרה הזאת לא יכולה למנוע את השיבוץ. נודיע לך כשהשיבוץ יתגלה.', 'hint'));
+          if (canWrite()) {
+            const save = element(document, 'button', 'שמירת התנהגות בהמתנה', 'primary'); save.type = 'submit'; form.append(save);
+            form.onsubmit = async event => {
+              event.preventDefault();
+              if (!current() || !canWrite() || save.disabled) return;
+              const mode = choices.find(choice => choice.checked)?.value, min_hours_before = Number(hours.value);
+              if (!mode || hours.value.trim() === '' || !Number.isFinite(min_hours_before) || min_hours_before < 0 || min_hours_before > 720) {
+                status.textContent = 'יש להזין מספר שעות בין 0 ל־720'; return;
+              }
+              save.disabled = true; status.textContent = 'שומר…';
+              try {
+                const result = await request('/api/standby-policy', studio, {method: 'PUT', body: JSON.stringify({mode, min_hours_before})});
+                if (!current()) return;
+                if (result.studio_id !== studio) throw Error('הסטודיו השתנה. פתחו את החלון מחדש');
+                status.textContent = 'הבחירה נשמרה לסטודיו הזה'; toast?.(status.textContent);
+              } catch (error) {if (current()) status.textContent = error.message;}
+              finally {if (current()) save.disabled = false;}
+            };
+          }
+          content.append(form); status.textContent = '';
+        } catch (error) {if (current()) status.textContent = error.message;}
+        return;
+      }
       let sequence = 0;
       const load = async (query = '') => {
         const version = ++sequence; status.textContent = 'טוען…'; content.replaceChildren();
@@ -167,7 +218,7 @@
       dialog.addEventListener('close', () => {sequence++; content.replaceChildren(); dialog.remove(); if (currentDialog === dialog) currentDialog = null;}, {once: true});
       dialog.showModal(); await load();
     }
-    for (const [kind, title] of [['friends', 'חברים'], ['notifications', 'מרכז התראות'], ['shop', 'חנות ומנויים']]) {
+    for (const [kind, title] of [['friends', 'חברים'], ['notifications', 'מרכז התראות'], ['shop', 'חנות ומנויים'], ['policy', 'כשמתפנה מקום בהמתנה']]) {
       const button = element(document, 'button', title); button.type = 'button'; button.onclick = () => open(kind); buttons.append(button);
     }
     return {close: () => currentDialog?.close()};

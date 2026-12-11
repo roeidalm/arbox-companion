@@ -26,7 +26,10 @@ five minutes through the existing channels' **studio messages** kind. Initial
 history is not resent and Moveom's device push registration is untouched.
 See the [Moveom investigation and verification boundary](docs/moveom-parity.md).
 Active waitlists are checked every minute. Arbox can promote automatically or
-require approval in the studio app. Shared native-event receipts prevent
+require approval. Settings → Studio → “כשמתפנה מקום בהמתנה” lets you choose
+manual approval, automatic approval, or automatic approval only at least X
+hours before class; notification only is the default. Studio-controlled direct
+promotions cannot be prevented by this setting. Shared native-event receipts prevent
 duplicate forwarding across inbox/feed paths. See the
 [waitlist contracts and validation limits](docs/moveom-waitlist.md).
 

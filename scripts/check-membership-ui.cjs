@@ -32,6 +32,7 @@ fixture.community_shop_detail = fixture['community/shop/42'] = {studio_id:8,
 fixture.community_notifications = fixture['community/notifications'] = {studio_id:8,
  notifications:[{id:'1',title:'בקשת חברות',message:'בקשה חדשה לדוגמה',has_read:false},
  {id:'2',title:'הודעה מהסטודיו',message:'עדכון לדוגמה',has_read:true}]};
+fixture.community_standby_policy = fixture['standby-policy'] = {studio_id:8, policy:{mode:'notify',min_hours_before:4}};
 const harness=`<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>body{margin:0}arbox-app-panel{display:block}</style><script type="module">import '/arbox_frontend/app-panel.js';const fixture=${JSON.stringify(fixture)},context=${JSON.stringify(context)};window.writes=[];window.fixture=fixture;const p=document.createElement('arbox-app-panel');window.panel=p;p.panel={config:{}};p.hass={connected:true,themes:{darkMode:true},callWS:async msg=>{if(msg.type==='arbox/panel/entries')return {entries:[{entry_id:'demo',title:'סטודיו בדיקה',can_write:true}]};if(msg.type==='arbox/panel/action'){window.writes.push(msg);if(msg.action==='planning_membership_options')return {data:{category_name:'Movement',memberships:fixture.summary.memberships,options:fixture.summary.memberships.map((m,i)=>({id:m.id,name:m.plan,available:true,selected:i===0,token:'choice-'+m.id}))}};return {data:{ok:true}};}const key=msg.resource==='membership_policies'?'membership-policies':msg.resource;return {data:fixture[key]||{},context,can_write:true};}};document.body.append(p);p._date='2026-09-13';</script>`;
 const mutations=[];
 const server=http.createServer((req,res)=>{
@@ -73,6 +74,16 @@ const server=http.createServer((req,res)=>{
    const studioOverflow=await page.evaluate(()=>{const el=document.querySelector('arbox-app-panel')?.shadowRoot.querySelector('.app')||document.documentElement;return el.scrollWidth-el.clientWidth;});assert.ok(studioOverflow<3,`${mode} Studio ${width} overflows by ${studioOverflow}`);
    await page.screenshot({path:path.join(out,`${mode}-studio-${width}.png`)});
    if(width<=390){
+    await page.getByRole('button',{name:'כשמתפנה מקום בהמתנה',exact:true}).click();
+    const waiting=page.getByRole('dialog',{name:'כשמתפנה מקום בהמתנה',exact:true});
+    await waiting.getByRole('radio').first().waitFor();
+    assert.equal(await waiting.getByRole('radio').count(),3);
+    assert.equal(await waiting.getByRole('radio').first().isChecked(),true);
+    await waiting.getByRole('radio').nth(2).check();
+    await waiting.getByRole('spinbutton',{name:'סף שעות לפני השיעור'}).fill('4');
+    assert.ok(await waiting.evaluate(el=>el.scrollWidth-el.clientWidth)<3);
+    await page.screenshot({path:path.join(out,`${mode}-waitlist-policy-${width}.png`)});
+    await waiting.getByRole('button',{name:'סגירה',exact:true}).click();
     await page.getByRole('button',{name:'חנות ומנויים',exact:true}).click();
     const shop=page.getByRole('dialog',{name:'החנות של הסטודיו',exact:true});
     await shop.getByText('מנוי זוגי',{exact:true}).waitFor();

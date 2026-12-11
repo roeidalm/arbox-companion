@@ -16,6 +16,37 @@ const offer = () => ({kind: 'single_class', name: 'שלם על Movement', price:
 const response = () => ({studio_id: 10, schedule_id: 701, options: [offer()]});
 const deferred = () => {let resolve; const promise = new Promise(r => resolve = r); return {promise, resolve};};
 
+test('waitlist policy keeps manual default and sends only the selected studio preference', async () => {
+  const doc = document(), host = new Element('section'), calls = [];
+  mount({document: doc, host, getStudio: () => 10, request: async (path, studio, options) => {
+    calls.push({path, studio, options});
+    return {studio_id: 10, policy: {mode: 'notify', min_hours_before: 4}};
+  }});
+  await host.children[2].children[3].onclick();
+  const nodes = descend(doc.body), radios = nodes.filter(n => n.type === 'radio');
+  assert.equal(radios.length, 3); assert.equal(radios[0].checked, true);
+  const hours = nodes.find(n => n.type === 'number'); assert.equal(hours.disabled, true);
+  radios[0].checked = false; radios[2].checked = true; radios[2].onchange();
+  assert.equal(hours.disabled, false); hours.value = '.5';
+  await nodes.find(n => n.tagName === 'form').onsubmit({preventDefault() {}});
+  assert.deepEqual(calls[1], {path: '/api/standby-policy', studio: 10,
+    options: {method: 'PUT', body: JSON.stringify({mode: 'before_cutoff', min_hours_before: .5})}});
+});
+
+test('HA read-only waitlist preference cannot be saved and stale reads cannot render', async () => {
+  for (const stale of [false, true]) {
+    const doc = document(), host = new Element('section'), data = deferred(); let studio = 10;
+    mount({document: doc, host, getStudio: () => studio, canWrite: () => false, request: () => data.promise});
+    const pending = host.children[2].children[3].onclick();
+    if (stale) studio = 20;
+    data.resolve({studio_id: 10, policy: {mode: 'always', min_hours_before: 4}}); await pending;
+    const nodes = descend(doc.body);
+    assert.equal(nodes.some(n => n.textContent === 'שמירת התנהגות בהמתנה'), false);
+    assert.ok(nodes.filter(n => n.type === 'radio').every(n => n.disabled));
+    if (stale) assert.equal(nodes.filter(n => n.type === 'radio').length, 0);
+  }
+});
+
 test('only explicit zero-price server tokens can enable a single-class choice', () => {
   assert.equal(validOffer(offer()), true);
   for (const patch of [{price: 1}, {price: null}, {price: ''}, {price: false}, {token: ''}, {available: false}, {kind: 'membership'}])

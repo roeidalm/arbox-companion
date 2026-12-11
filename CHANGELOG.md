@@ -3,6 +3,13 @@
 This file describes user-facing changes. Published artifacts and generated commit
 lists are available in [GitHub Releases](https://github.com/roeidalm/arbox-companion/releases).
 
+## 1.68.0
+
+- Choose per account and studio whether a waitlist offer requires a manual response, is always accepted automatically, or is accepted only when at least the selected number of hours remain before class. The default is notification only.
+- Recheck the allocated offer, exact member, approval deadline and class start before accepting. Enforce the cutoff again at the HTTP transport and reserve each write durably before submission, so uncertain responses and restarts never cause blind retries.
+- Send one offer notice through the enabled channels when manual approval is needed. Confirm a booking only from an upstream booking receipt; the existing calendar sync then updates the same event.
+- Home Assistant integration 3.8.0 includes the same studio-specific choice with existing view/action permissions. Studio-controlled promotions that do not ask for approval remain outside this setting.
+
 ## 1.65.5
 
 - Update Python to 3.15 and refresh the fully hashed server and test dependencies, including FastAPI, Uvicorn, aiohttp and timezone data. Resolve test dependencies against the runtime lock so validation uses the shipped versions.

@@ -445,7 +445,7 @@ class Syncer:
             end = (date.today() + timedelta(days=NEAR_TERM_DAYS)).isoformat()
             await self._pull_range(start, end)
 
-    async def refresh_selected(self, sessions: list[dict]) -> set[int]:
+    async def refresh_selected(self, sessions: list[dict], *, raw_out: list | None = None) -> set[int]:
         """One read for personal commitments, without running probes/notices.
 
         Arbox exposes a date-range read, not a per-id read. Only selected ids
@@ -460,6 +460,10 @@ class Syncer:
             days = [s['date'] for s in sessions]
             raw = await self.client.schedule_between(self.box_id, self.location_id, min(days), max(days))
             raw = [s for s in raw if s['id'] in selected]
+            if raw_out is not None:
+                # Ephemeral caller evidence only; the Store still projects out
+                # the participant roster and other members' personal data.
+                raw_out.extend(raw)
             memberships = await self.store.get_meta('memberships') or []
             bonus = max((int(m.get('extra_advance_hours') or 0) for m in memberships), default=0)
             await self.store.upsert_sessions(raw, extra_advance_hours=bonus, box_id=self.box_id)

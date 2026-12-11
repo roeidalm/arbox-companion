@@ -8,6 +8,17 @@
   "dependencyDashboard": {
     "enabled": false
   },
+  "pip-compile": {
+    "managerFilePatterns": [
+      "/^arbox-server/requirements(-test)?\\.lock$/"
+    ],
+    "lockFileMaintenance": {
+      "enabled": false
+    }
+  },
+  "pip_requirements": {
+    "enabled": false
+  },
   "packageRules": [
     {
       "matchManagers": [

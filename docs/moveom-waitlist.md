@@ -85,3 +85,12 @@ Polling is not an Expo push subscription. The one-minute waitlist and calendar
 cadences are nominal; network failures can delay them. Provider acceptance does
 not prove a phone displayed a push. The live delivery check reads the actual
 Discord message back and counts records; it does not fake an Arbox promotion.
+
+
+## Personal offer messages and durable completion (1.70.2)
+
+Moveom can also represent an allocated waitlist offer as a personal `boxMessage` push. Its English template names the class, class date/time and approval deadline; its action alone does not identify it as `standbyEntranceApproval`. Correlation requires the current recipient and studio, one exact occurrence, a matching freshly verified native allocation or retained allocation evidence, the same displayed deadline, and a compatible creation instant. Unknown templates or ambiguous identities retain the original notification path. An inbox message alone never authorizes acceptance.
+
+Both source identities reserve the same delivery before transport. Shared receipts include the original provider attempt, including uncertain outcomes; aliases never turn an unknown attempt into a new send. Allocation evidence survives restarts and expiry so a late inbox copy is not another offer. Automatic approval continues through the existing fresh-read, policy, occurrence and transport-deadline gates.
+
+A prior queue join remains in the append-only lifecycle until confirmed booking, explicit cancellation, or the occurrence starts. This closes a gap where another sync or an intermediate response consumed the instantaneous waiting-to-booked transition. The first upgrade reconciles already-confirmed registrations without replaying historical notifications. Diagnostic state reflects a current confirmed booking rather than retaining a superseded expired-offer state. Observation timestamps do not establish when the member clicked in Moveom.

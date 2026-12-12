@@ -6,11 +6,38 @@ import json
 from datetime import datetime
 
 
+def notice_key(engine, event_kind, event_id):
+    identity = [engine.client.user_id, engine.client.email, event_kind, str(event_id)]
+    return "native_notice:" + hashlib.sha256(json.dumps(identity).encode()).hexdigest()
+
+
+async def alias_notice(engine, source_kind, source_id, target_kind, target_id):
+    """Reserve both identities before delivery; the first real attempt wins.
+
+    Never overwrite a real provider attempt, including an uncertain one.
+    The caller holds the studio lock and has verified the same native offer.
+    """
+    from .standby_policy import scope
+    source = notice_key(engine, source_kind, source_id)
+    target = notice_key(engine, target_kind, target_id)
+    prior_source = await engine.store.get_meta(source)
+    prior_target = await engine.store.get_meta(target)
+    common = {'account_scope': scope(engine), 'state': 'aliased', 'duplicates': 0,
+              'at': datetime.now().isoformat(timespec='seconds')}
+    dangling_alias = bool(prior_source and prior_source.get('state') == 'aliased' and prior_source.get('alias_of') == target)
+    if prior_source and not prior_target and not dangling_alias:
+        await engine.store.claim_notice(target, {**common, 'event_kind': target_kind,
+            'event_id': str(target_id), 'alias_of': source})
+    elif not prior_source:
+        await engine.store.claim_notice(source, {**common, 'event_kind': source_kind,
+            'event_id': str(source_id), 'alias_of': target})
+    return bool(prior_target or prior_source and not dangling_alias)
+
+
 async def send_notice(engine, event_kind, event_id, message, *, kind="studio", schedule_id=None):
     # Branded connections share user and event ids. Keep personal text out of
     # the receipt, and claim atomically before any external delivery attempt.
-    identity = [engine.client.user_id, engine.client.email, event_kind, str(event_id)]
-    key = "native_notice:" + hashlib.sha256(json.dumps(identity).encode()).hexdigest()
+    key = notice_key(engine, event_kind, event_id)
     from .standby_policy import scope
     from .notification_context import native_notice
     try:

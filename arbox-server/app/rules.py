@@ -2762,6 +2762,9 @@ class RulesEngine:
             return
         new = [m for m in msgs if m.get("id") not in seen]
         for m in new:
+            from .standby_lifecycle import route_offer_message
+            if await route_offer_message(self, m) is not None:
+                continue
             text = (m.get("message") or m.get("subject") or "").strip()
             if text:
                 from .upstream_notices import send_notice
@@ -2780,19 +2783,18 @@ class RulesEngine:
 
     async def on_standby_promoted(self, session: dict) -> None:
         from .upstream_notices import send_notice
-        await self.store.log_event(
-            "info", "booking",
-            f"עלית מרשימת ההמתנה · {fmt_class(session)}",
-            "Arbox שחרר לך מקום", session.get("schedule_id"))
-        await send_notice(self, "standbyPromotion", f"{session['schedule_id']}:{session.get('user_booked')}",
+        from .standby_diagnostics import decision
+        if type(session.get('user_booked')) is not int or session['user_booked'] <= 0:
+            return  # An offer or a missing waiting row is not a booking receipt.
+        await self.store.record_booking_success(session['schedule_id'], 'book', 'standby_observed', session.get('membership_user_id'))
+        await decision(self, session, 'booked', reason='ההרשמה אושרה בנתוני הסטודיו')
+        result = await send_notice(self, "standbyPromotion", f"{session['schedule_id']}:{session['user_booked']}",
             f"🎉 עלית מרשימת ההמתנה! את/ה רשומ/ה ל: "
-            f"{session['date']} {_fmt_session(session)}",
-            kind="standby",
-            schedule_id=session.get("schedule_id"),
-        )
-        # Promotion consumes capacity even though no action passed through our
-        # booking endpoint. Refresh immediately so the next scheduled class is
-        # allocated from the true upstream balance.
+            f"{session['date']} {_fmt_session(session)}", kind="standby", schedule_id=session['schedule_id'])
+        if result['state'] == 'duplicate':
+            return
+        await self.store.log_event('info', 'booking', f"עלית מרשימת ההמתנה · {fmt_class(session)}",
+                                   'הרשמה מאומתת ב־Arbox; אין להסיק מכך מי שלח את בקשת האישור', session['schedule_id'])
         self.spawn_in_studio(self._refresh_memberships_quietly)
 
     async def standby_watch_tick(self) -> None:
@@ -2820,13 +2822,8 @@ class RulesEngine:
         so the extra upstream load is zero the rest of the time.
         """
         now = datetime.now()
-        watching = [
-            s for s in await self.store.get_sessions(
-                date_from=now.date().isoformat(),
-                mine=True,
-            )
-            if s.get("user_in_standby") is not None
-        ]
+        from .standby_lifecycle import followups
+        watching = await followups(self)
         from .standby_diagnostics import poll
         await poll(self, watching=len(watching))
         if not watching:

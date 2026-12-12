@@ -1523,6 +1523,17 @@ class Store:
         await self.db.commit()
         return event_type
 
+    async def pending_standby_followups(self) -> list[dict]:
+        """Queue joins without a later confirmed booking/cancellation cycle."""
+        states = "'standby_joined','standby_rejoined','booked','rebooked','standby_cancelled','cancelled_safe','cancelled_late','cancelled_unknown','cancelled_studio'"
+        cur = await self.db.execute(
+            "SELECT e.* FROM training_events e JOIN sessions s ON s.schedule_id=e.schedule_id "
+            "WHERE e.event_type IN ('standby_joined','standby_rejoined') "
+            "AND (? IS NULL OR s.box_id=?) AND e.id=(SELECT MAX(x.id) FROM training_events x "
+            "WHERE x.schedule_id=e.schedule_id AND x.event_type IN (" + states + "))",
+            (self.active_box_id, self.active_box_id))
+        return [dict(r) for r in await cur.fetchall()]
+
     async def training_events(self) -> list[dict]:
         cur = await self.db.execute(
             "SELECT * FROM training_events WHERE (? IS NULL OR box_id=?) "

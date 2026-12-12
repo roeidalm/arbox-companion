@@ -3,6 +3,12 @@
 This file describes user-facing changes. Published artifacts and generated commit
 lists are available in [GitHub Releases](https://github.com/roeidalm/arbox-companion/releases).
 
+## 1.70.2
+
+- Correlate a verified native waitlist offer with the personal `boxMessage` push that describes the same class and approval deadline. Feed, inbox and manual forwarding share a durable receipt; the first delivery attempt wins in either order. Unrecognized messages retain their normal forwarding behavior.
+- Keep following an observed queue entry through an intermediate response with no queue or booking. Confirmed registrations discovered by another sync are recorded once, close the pending diagnostic state, and receive one completion notice. Existing registrations are reconciled silently on upgrade.
+- Diagnostics resolve shared Discord receipts and show a confirmed booking instead of an old expired-offer state. No notification, clock or policy can replace the fresh native allocation and receipt required for an automatic acceptance. Integration 3.10.2 includes the updated diagnostic labels.
+
 ## 1.70.1
 
 - Show the member's actual waitlist position in Home Assistant class cards/details/calendar, website status labels and the shared diagnostic screen. Unknown positions remain unknown; no queue rank is inferred from availability. Integration 3.10.1 refreshes the affected frontend assets. Keep a selected free-registration intent marked as planned in the HA calendar while its offer awaits verification.

@@ -383,6 +383,10 @@ async def forward_studio_notification(notification_id: int, request: Request,
     if not projected:
         raise HTTPException(404, "הודעת המקור אינה זמינה בסטודיו הנבחר")
     row = projected[0]
+    from .standby_lifecycle import route_offer_message
+    routed = await route_offer_message(s.rules_engine, raw)
+    if routed is not None:
+        return {"studio_id": s.syncer.box_id, "notification_id": notification_id, **routed}
     result = await send_notice(s.rules_engine, "boxMessage", row["id"],
         "📢 הודעה מהסטודיו:\n" + row["message"] +
         ("\n\nתאריך הודעת המקור: " + row["created_at"] if row["created_at"] else ""))
@@ -400,10 +404,13 @@ async def forward_notifications(engine):
     account = f"{engine.client.user_id}:{engine.client.email}:{engine.client.whitelabel}"
     key = "arbox_inbox_seen:" + hashlib.sha256(account.encode()).hexdigest()[:24]
     try:
-        rows = notifications(await engine.client.notification_center())
+        inbox = await engine.client.notification_center()
+        rows = notifications(inbox)
     except ArboxError:
         await engine.store.log_event("warn", "studio", "מרכז התראות Arbox אינו זמין", "ננסה לקרוא שוב במחזור הבא")
         return
+    raw_by_id = {str(row.get('id')): row for values in inbox.values() if isinstance(values, (dict, list))
+                 for row in (values if isinstance(values, list) else [values]) if isinstance(row, dict)}
     # Personal boxMessage reminders can be absent from the public studio feed.
     # Seed that newly covered group separately on existing installations.
     # Standby offers have one dedicated consumer, with their own routing kind.
@@ -420,6 +427,9 @@ async def forward_notifications(engine):
                 continue
             seen = [*seen, identifier]
             await engine.store.set_meta(group_key, seen)
+            from .standby_lifecycle import route_offer_message
+            if await route_offer_message(engine, raw_by_id.get(row['id'], {})) is not None:
+                continue
             result = await send_notice(engine, row["kind"], row["id"], "🔔 " + row["title"] +
                 ("\n" + row["message"] if row["message"] else ""))
             if result["state"] == "unconfirmed":

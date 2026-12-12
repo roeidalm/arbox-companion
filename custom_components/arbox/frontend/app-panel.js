@@ -8,7 +8,7 @@ import {calendarLinks} from './session-calendar.js?v=1';
 import {filterPicker, workoutSummary} from './filter-picker.js?v=2';
 import './attendees.js?v=4';
 import './cancel-confirmation.js?v=1';
-import './native-features.js?v=6';
+import './native-features.js?v=7';
 
 const TABS = [
   ["overview", "◈", "סקירה"],

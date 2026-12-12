@@ -42,8 +42,17 @@ async def view(engine):
         if item.get('account_scope') != account:
             continue
         evidence = []
+        receipt_key = row['key']
+        receipt = item
+        for _ in range(4):
+            if not receipt.get('alias_of'):
+                break
+            linked = await engine.store.get_meta(receipt['alias_of']) or {}
+            if linked.get('account_scope') != account:
+                break
+            receipt_key, receipt = receipt['alias_of'], linked
         if delivery is not None and delivery.db is not None:
-            found = await delivery.db.execute('SELECT state,message_id FROM delivery WHERE event_id=?', (row['key'],))
+            found = await delivery.db.execute('SELECT state,message_id FROM delivery WHERE event_id=?', (receipt_key,))
             evidence = [{'state': r['state'], 'has_provider_receipt': bool(r['message_id'])} for r in await found.fetchall()]
         notices.append({k: item.get(k) for k in ('event_kind', 'event_id', 'at', 'state', 'duplicates')})
         notices[-1]['discord'] = evidence
@@ -59,6 +68,8 @@ async def view(engine):
         except (ValueError, TypeError):
             continue
         if local:
+            if local.get('user_booked') is not None and saved.get('state') not in ('booked', 'auto_booked'):
+                saved = {**saved, 'state':'booked', 'at':now().isoformat(), 'reason':'כעת קיימת הרשמה מאומתת בנתוני הסטודיו; מצב ההצעה הישן אינו מצב ההרשמה הנוכחי'}
             recent.append({**saved, **{k:local.get(k) for k in ('schedule_id','category_name','date','start_time')}})
     recent.sort(key=lambda item:item.get('at', ''), reverse=True)
     channels = engine.notifier._eligible('standby')

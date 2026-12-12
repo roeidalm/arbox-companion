@@ -208,8 +208,8 @@ async def process_offers(engine, watching, raw_rows):
             continue
         pending = offer(engine, raw, local)
         if not pending:
-            await decision(engine, local, 'waiting' if raw else 'unavailable',
-                reason='אין כרגע הצעה מאומתת שמחכה לאישור' if raw else 'השיעור לא נמצא בבדיקה האחרונה')
+            await decision(engine, local, 'awaiting_sync' if raw and raw.get('user_in_standby') is None else 'waiting' if raw else 'unavailable',
+                reason='ממשיכים לבדוק את ההרשמה אחרי ההמתנה; עדיין אין אישור הרשמה' if raw and raw.get('user_in_standby') is None else 'אין כרגע הצעה מאומתת שמחכה לאישור' if raw else 'השיעור לא נמצא בבדיקה האחרונה')
             # Native shape/time changes must fall back to a manual notice,
             # rather than guessing a deadline or approving somebody else.
             own = next((r for r in ((raw or {}).get("schedule_stand_by") or [])
@@ -230,7 +230,8 @@ async def process_offers(engine, watching, raw_rows):
                     "⚠️ הסטודיו מחכה לאישור שלך להצעה מרשימת ההמתנה. "
                     "לא ניתן לאמת את פרטי ההצעה; פתחו את אפליקציית הסטודיו ובדקו את המועד לפני אישור.", kind="standby")
             continue
-        key = offer_key(engine, local, pending)
+        from .standby_lifecycle import remember_offer
+        key = await remember_offer(engine, local, pending)
         await decision(engine, local, "offer", deadline=pending["deadline"].isoformat())
         if not allowed(policy, pending, now()):
             await announce(engine, local, pending, key,

@@ -104,7 +104,7 @@
       const current = () => currentDialog === dialog && dialog.open && getStudio() === studio;
       if (kind === 'diagnostics') {
         dialog.append(status, content);
-        const states = {running:'בבדיקה', ok:'הבדיקה הושלמה', failed:'הבדיקה נכשלה', waiting:'ממתין — אין הצעה לאישור', unavailable:'לא נמצא בבדיקה', manual:'ממתין לאישור ידני', offer:'הצעה התקבלה', auto_booked:'ההרשמה אושרה אוטומטית', booked:'ההרשמה אומתה', expired:'ההצעה פגה', unverified_offer:'פרטי הצעה לא אומתו', free_blocked:'מסלול 0 ₪ מושהה', claimed:'ניסיון שליחה נשמר', submitted:'התקבלה לשליחה', unconfirmed:'תוצאת שליחה אינה ודאית', pending:'ממתינה בתור Discord', sending:'בשליחה ל־Discord', sent:'Discord אישר מסירה', unknown:'תוצאת מסירה אינה ודאית'};
+        const states = {running:'בבדיקה', ok:'הבדיקה הושלמה', failed:'הבדיקה נכשלה', waiting:'ממתין — אין הצעה לאישור', unavailable:'לא נמצא בבדיקה', awaiting_sync:'ממתין לאימות ההרשמה', aliased:'נכללה בהתראת המקום שהתפנה', manual:'ממתין לאישור ידני', offer:'הצעה התקבלה', auto_booked:'ההרשמה אושרה אוטומטית', booked:'ההרשמה אומתה', expired:'ההצעה פגה', unverified_offer:'פרטי הצעה לא אומתו', free_blocked:'מסלול 0 ₪ מושהה', claimed:'ניסיון שליחה נשמר', submitted:'התקבלה לשליחה', unconfirmed:'תוצאת שליחה אינה ודאית', pending:'ממתינה בתור Discord', sending:'בשליחה ל־Discord', sent:'Discord אישר מסירה', unknown:'תוצאת מסירה אינה ודאית'};
         const time = (value, timezone) => value ? new Date(value).toLocaleString('he-IL', {timeZone:timezone}) : 'טרם נבדק';
         const refresh = element(document, 'button', 'רענון האבחון'); refresh.type = 'button';
         refresh.onclick = async () => {

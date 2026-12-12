@@ -399,18 +399,19 @@ async def test_quota_plans_autobook_rules_but_excludes_vacation(
 async def test_standby_promotion_refreshes_membership_balance():
     store = SimpleNamespace(
         log_event=AsyncMock(),
+        record_booking_success=AsyncMock(),
         set_meta=AsyncMock(),
         claim_notice=AsyncMock(return_value=True),
     )
-    syncer = SimpleNamespace(refresh_membership=AsyncMock(return_value=[]))
+    syncer = SimpleNamespace(box_id=10,location_id=20,refresh_membership=AsyncMock(return_value=[]))
     notifier = SimpleNamespace(
         settings=SimpleNamespace(), on_callback=None, on_message=None,
         send=AsyncMock(return_value=True),
     )
-    engine = RulesEngine(store, SimpleNamespace(user_id=1, email='test@example.test'), syncer, notifier)
+    engine = RulesEngine(store, SimpleNamespace(user_id=1, email='test@example.test',whitelabel='Moveom'), syncer, notifier)
 
     await engine.on_standby_promoted({
-        "schedule_id": 42, "date": "2026-09-03",
+        "schedule_id": 42, "user_booked":123, "date": "2026-09-03",
         "start_time": "10:00", "end_time": "11:00",
         "category_name": "Movement",
         "coach_name": "Dana",

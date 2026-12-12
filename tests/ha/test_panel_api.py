@@ -51,6 +51,27 @@ class PanelTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(calls[-1], ('POST', '/community/receipts', (8,),
                 {'data': {'membership_id': 42, 'title': 'Invoice', 'content_base64': 'encoded'}}))
 
+    async def test_invoice_preferences_and_cleanup_are_fixed_scoped_actions(self):
+        actions=[('receipt_policy','PUT','/community/receipts/policy',{'auto_save':True},{'auto_save':True}),
+                 ('receipt_refresh','POST','/community/receipts/refresh',{},{}),
+                 ('receipt_source','POST','/community/receipts/source',{'source_id':'a'*32,'action':'download_only'},{'source_id':'a'*32,'action':'download_only'}),
+                 ('receipt_delete','DELETE','/community/receipts/7',{'receipt_id':7},{}),
+                 ('receipt_clear','DELETE','/community/receipts',{}, {})]
+        calls=[]
+        async def request(server,method,path,*args,**kwargs):
+            calls.append((method,path,args,kwargs))
+            return {'studio_id':8}
+        self.entry.options[api.VIEW_USERS]=['user']
+        with patch.object(api,'request',request):
+            for action,method,path,data,body in actions:
+                await api.ws_action.__wrapped__(self.hass,self.conn,{'id':1,'entry_id':'one','action':action,'studio_id':8,'data':data})
+                self.assertEqual(self.conn.send_error.call_args.args[1],'forbidden')
+            self.assertEqual(calls,[])
+            self.entry.options[api.ACTION_USERS]=['user']
+            for action,method,path,data,body in actions:
+                await api.ws_action.__wrapped__(self.hass,self.conn,{'id':2,'entry_id':'one','action':action,'studio_id':8,'data':data})
+                self.assertEqual(calls[-1],(method,path,(8,),{'data':body}))
+
     async def test_receipt_download_rejects_paths_and_requires_view_access(self):
         for params in ({'studio_id':8}, {'studio_id':8,'receipt_id':True},
                        {'studio_id':8,'receipt_id':'../other'}, {'studio_id':8,'receipt_id':-1}):

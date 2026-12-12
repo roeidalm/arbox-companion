@@ -23,6 +23,8 @@ from fastapi.staticfiles import StaticFiles
 
 from .api import router
 from .native_features import router as native_features_router
+from .browser_session import router as browser_session_router
+from .invoice_sync import router as invoice_sync_router
 from .google_calendar import GoogleCalendar
 from .google_calendar_api import router as google_router, HideOAuthQuery
 from .feedback_form import router as feedback_router
@@ -222,6 +224,7 @@ async def lifespan(app: FastAPI):
                       id="studio_messages")
     scheduler.add_job(in_studios(rules_engine.upstream_notifications_tick), IntervalTrigger(minutes=5),
                       id="upstream_notifications")
+    scheduler.add_job(in_studios(rules_engine.invoice_tick), IntervalTrigger(minutes=5), id='invoice_sync')
     # no-ops instantly unless a pre-class reminder is configured
     scheduler.add_job(in_studios(rules_engine.class_reminder_tick), IntervalTrigger(minutes=5))
     # Local-only check: one-minute cadence makes the yes/no question land
@@ -329,8 +332,21 @@ app.include_router(view_router)
 app.include_router(view_admin)
 app.include_router(router)
 app.include_router(native_features_router)
+app.include_router(browser_session_router)
+app.include_router(invoice_sync_router)
 app.include_router(google_router)
 logging.getLogger("uvicorn.access").addFilter(HideOAuthQuery())
+
+
+@app.middleware('http')
+async def api_browser_boundary(request, call_next):
+    response = await call_next(request)
+    if request.url.path.startswith('/api/'):
+        # A gateway's expired-session 401 must not look like rejection of the
+        # owner's key. Private JSON also must not survive in shared caches.
+        response.headers['X-Arbox-Response'] = '1'
+        response.headers['Cache-Control'] = 'no-store'
+    return response
 
 
 @app.middleware("http")

@@ -2779,6 +2779,12 @@ class RulesEngine:
         from .native_features import forward_notifications
         await forward_notifications(self)
 
+    async def invoice_tick(self) -> None:
+        from .invoice_sync import policy, sync
+        if (await policy(self))['auto_save']:
+            async with self._tick_lock:
+                await sync(self)
+
     # ------------------------------------------------------ standby events
 
     async def on_standby_promoted(self, session: dict) -> None:

@@ -64,11 +64,11 @@
   <!-- api key prompt (server configured but this browser has no key) -->
   <section id="view-key" class="view" hidden>
     <div class="card narrow">
-      <h2>מפתח API</h2>
+      <h2>חיבור למכשיר הזה</h2>
       <p>השרת כבר מחובר. כדי לבצע פעולות מהדפדפן הזה, הזן את מפתח ה‑API
          (נמצא ב‑<code>settings.json</code> שבתיקיית הנתונים של השרת).</p>
       <label>API key <input id="keyInput" type="password"></label>
-      <button id="keyBtn" class="primary">שמור</button>
+      <button id="keyBtn" class="primary">שמירת ההתחברות למכשיר</button>
       <button id="keySkip">רק צפייה</button>
     </div>
   </section>
@@ -367,7 +367,7 @@
     </div>
 
     <div class="pane" data-pane="profile">
-      <div class="card"><h2>החשבון שלי</h2><div id="profAccount" class="kv"></div></div>
+      <div class="card"><h2>החשבון שלי</h2><div id="profAccount" class="kv"></div><button id="deviceLogout">ניתוק המכשיר הזה</button></div>
       <div class="card"><h2>פעילות</h2><div id="profActivity" class="kv"></div></div>
     </div>
 
@@ -901,8 +901,9 @@
 <script src="/static/notification-routes.js?v=1"></script>
 <script src="/static/attendees.js?v=4"></script>
 <script src="/static/cancel-confirmation.js?v=1"></script>
-<script src="/static/native-features.js?v=9"></script>
+<script src="/static/native-features.js?v=10"></script>
 <link rel="stylesheet" href="/static/native-features.css?v=4">
-<script src="/static/app.js?v=2.82.0"></script>
+<script src="/static/browser-auth.js?v=1"></script>
+<script src="/static/app.js?v=2.83.0"></script>
 </body>
 </html>

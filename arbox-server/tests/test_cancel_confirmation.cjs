@@ -18,7 +18,9 @@ function harness({late = true, accept = true, fail = false} = {}) {
       if (fail) throw Error('late_cancel_required: conditions changed');
       return {ok:true};
     }};
-  vm.createContext(context); vm.runInContext(action,context);
+  vm.createContext(context);
+  vm.runInContext(source.slice(source.indexOf('function canAct()'),source.indexOf('\nasync function api(')),context);
+  vm.runInContext(action,context);
   return {context,calls,confirmations,messages,button,run:()=>context.doAction('cancel',session,button)};
 }
 for (const late of [false,true]) test(`one confirmation includes current fee state (${late}) before one cancellation`,async()=>{

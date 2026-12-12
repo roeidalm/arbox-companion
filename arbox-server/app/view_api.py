@@ -3,7 +3,7 @@ from datetime import date, datetime, timedelta
 from zoneinfo import ZoneInfo
 import secrets
 from fastapi import APIRouter, Request, HTTPException, Query
-from .api import require_key
+from .api import require_key, has_key
 
 router = APIRouter(prefix='/api/view')
 admin = APIRouter(prefix='/api/view-access')
@@ -20,6 +20,8 @@ def pick(row, keys):
 def authorize(request):
     s=request.app.state.settings
     supplied=request.headers.get('X-Api-Key','')
+    if has_key(request,supplied):
+        return
     if not supplied or not any(k and secrets.compare_digest(supplied.encode(),k.encode()) for k in (s.api_key,s.view_key)):
         raise HTTPException(401,'Missing or invalid read credential')
 

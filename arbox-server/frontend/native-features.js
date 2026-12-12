@@ -160,6 +160,11 @@
         receipts.setAttribute('aria-label', 'חשבוניות וקבלות');
         const receiptStatus = element(document, 'p', '', 'hint'); receiptStatus.setAttribute('role', 'status');
         const receiptRefresh = element(document, 'button', 'רענון חשבוניות שמורות'); receiptRefresh.type = 'button';
+        const sourceList = element(document, 'div'), sourceRefresh = element(document, 'button', 'בדיקת חשבוניות מהסטודיו'); sourceRefresh.type = 'button';
+        const autoLabel = element(document, 'label'), autoSave = element(document, 'input'); autoSave.type = 'checkbox';
+        autoSave.setAttribute('aria-label', 'שמירה אוטומטית של חשבוניות חדשות');
+        autoLabel.append(autoSave, ' שמירה אוטומטית של חשבוניות חדשות מהסטודיו הזה');
+        const clearReceipts = element(document, 'button', 'מחיקת כל החשבוניות השמורות מהסטודיו הזה'); clearReceipts.type = 'button';
         const attachment = element(document, 'form'), memberChoice = element(document, 'select');
         memberChoice.setAttribute('aria-label', 'הכרטיסייה שאליה לצרף את החשבונית');
         const receiptTitle = element(document, 'input'); receiptTitle.type = 'text'; receiptTitle.maxLength = 100;
@@ -170,8 +175,90 @@
         attachment.append(element(document, 'p', 'צרפו את קובץ ה־PDF שהורדתם מהסטודיו (עד 512 KB). בחרו את הכרטיסייה המתאימה ותנו למסמך שם או מספר.', 'hint'),
           memberChoice, receiptTitle, receiptPDF, receiptSave);
         receipts.append(element(document, 'h3', 'חשבוניות וקבלות'), receiptList, receiptRefresh, receiptStatus);
-        if (canWrite()) receipts.append(attachment);
+        if (canWrite()) receipts.append(autoLabel, element(document, 'p', 'כשהשמירה האוטומטית כבויה, מסמכים חדשים זמינים להורדה בלבד או לשמירה לפי בחירה. ההפעלה חלה על מסמכים שיגיעו מכאן והלאה; אפשר לשמור מסמכים קודמים בנפרד.', 'hint'),
+          sourceRefresh, clearReceipts, element(document, 'p', 'מחיקה מסירה את העותק הפעיל ומונעת שמירה אוטומטית חוזרת שלו. גיבויים קיימים וקבצים שכבר הורדו למכשיר נשארים בנפרד.', 'hint'), attachment);
+        receipts.append(element(document, 'h4', 'מסמכים מהסטודיו'), sourceList);
         let receiptMembers = [], receiptRows = [];
+        const downloadFile = result => {
+          const bytes = Uint8Array.from(atob(result.content_base64), c => c.charCodeAt(0));
+          const url = URL.createObjectURL(new Blob([bytes], {type:'application/pdf'}));
+          const a = element(document, 'a'); a.href = url; a.download = result.filename;
+          target.append(a); a.click(); a.remove();
+          // A native Save dialog can remain open arbitrarily long. The page
+          // lifetime owns this URL; revoking on a timer can interrupt saving.
+        };
+        const showSources = data => {
+          if (data.invoice_policy) autoSave.checked = data.invoice_policy.auto_save === true;
+          sourceList.replaceChildren();
+          for (const row of data.source_documents || []) {
+            const article = element(document, 'article', undefined, 'native-item');
+            article.append(element(document, 'strong', row.title), element(document, 'p', `${row.issued} · ${row.amount} ₪`, 'hint'));
+            if (row.receipt_id) article.append(element(document, 'p', 'עותק שמור מופיע ברשימה למעלה', 'hint'));
+            else if (canWrite()) for (const [action,title] of [['download_only','הורדה בלבד — בלי לשמור במערכת'],['save','שמירת מסמך מהסטודיו']]) {
+              const button = element(document, 'button', title); button.type = 'button';
+              button.onclick = async () => {
+                if (!current() || !canWrite() || button.disabled) return;
+                button.disabled = true; receiptStatus.textContent = 'קורא את המסמך מהספק…';
+                try {
+                  const result = await request('/api/community/receipts/source', studio, {method:'POST',body:JSON.stringify({source_id:row.id,action})});
+                  if (!current()) return;
+                  if (result.studio_id !== studio) throw Error('הסטודיו השתנה. פתחו את החשבוניות מחדש');
+                  showReceipts(result.receipts); showSources(result);
+                  if (result.content_base64) {downloadFile(result); receiptStatus.textContent = 'הקובץ נשלח להורדה בלי לשמור עותק במערכת';}
+                  else if (result.provider_url) {
+                    const url = new URL(result.provider_url);
+                    if (url.protocol !== 'https:' || url.hostname !== 'arboxinvoice.co.il' || url.username || url.password || !url.pathname.startsWith('/api/')) throw Error('כתובת מסמך אינה תקינה');
+                    const link = element(document, 'a', 'להורדה אצל ספק החשבונית'); link.href = url.href; link.target = '_blank'; link.rel = 'noopener noreferrer';
+                    receiptStatus.replaceChildren('הספק דורש פתיחה בדפדפן. לא נשמר עותק: ', link);
+                  } else receiptStatus.textContent = result.source_documents?.find(r=>r.id===row.id)?.disposition === 'saved'
+                    ? 'המסמך המקורי נשמר במערכת' : 'הספק לא מסר PDF תקין. המסמך טרם נשמר; אפשר לפתוח להורדה בלבד אצל הספק';
+                } catch (error) {if (current()) receiptStatus.textContent = error.message;}
+                finally {if (current()) button.disabled = false;}
+              }; article.append(button);
+            }
+            if (row.error) article.append(element(document, 'p', row.error === 'provider_blocked'
+              ? 'ספק המסמכים חוסם כרגע משיכה אוטומטית. אפשר לפתוח את המקור בהורדה בלבד.' : 'קובץ PDF עדיין אינו זמין מהספק.', 'hint'));
+            sourceList.append(article);
+          }
+          if (!data.source_documents?.length) sourceList.append(element(document, 'p', 'אפשר לבדוק מסמכים מהסטודיו בלי לרכוש שוב.', 'hint'));
+          if (data.invoice_sync?.state === 'unavailable') sourceList.append(element(document, 'p', 'רשימת החשבוניות אינה זמינה כרגע. העותקים השמורים נשארים זמינים.', 'hint'));
+        };
+        autoSave.onchange = async () => {
+          if (!current() || !canWrite() || autoSave.disabled) return;
+          const selected = autoSave.checked; autoSave.disabled = true;
+          try {
+            const result = await request('/api/community/receipts/policy', studio, {method:'PUT',body:JSON.stringify({auto_save:selected})});
+            if (!current()) return;
+            if (result.studio_id !== studio) throw Error('הסטודיו השתנה');
+            showSources(result); receiptStatus.textContent = selected ? 'השמירה האוטומטית הופעלה למסמכים חדשים' : 'השמירה האוטומטית כבויה. אפשר להוריד בלי לשמור';
+          } catch (error) {if (current()) {autoSave.checked = !selected; receiptStatus.textContent = error.message;}}
+          finally {if (current()) autoSave.disabled = false;}
+        };
+        sourceRefresh.onclick = async () => {
+          if (!current() || !canWrite() || sourceRefresh.disabled) return;
+          sourceRefresh.disabled = true;
+          try {
+            const result = await request('/api/community/receipts/refresh', studio, {method:'POST',body:'{}'});
+            if (!current()) return;
+            if (result.studio_id !== studio) throw Error('הסטודיו השתנה');
+            showReceipts(result.receipts); showSources(result); receiptStatus.textContent = result.invoice_sync?.state === 'unavailable' ? 'הרשימה אינה זמינה כרגע' : 'רשימת המסמכים נבדקה מול הסטודיו';
+          } catch (error) {if (current()) receiptStatus.textContent = error.message;}
+          finally {if (current()) sourceRefresh.disabled = false;}
+        };
+        const removeReceipts = async (id, title) => {
+          if (!current() || !canWrite() || !confirm?.(`למחוק ${title} מהעותקים השמורים במערכת? קבצים שהורדת וגיבויים קיימים נשארים בנפרד.`)) return;
+          const result = await request('/api/community/receipts'+(id ? '/'+id : ''), studio, {method:'DELETE',body:'{}'});
+          if (!current()) return;
+          if (result.studio_id !== studio) throw Error('הסטודיו השתנה');
+          showReceipts(result.receipts); showSources(result); receiptStatus.textContent = 'העותק הפעיל נמחק. הוא לא יישמר שוב אוטומטית';
+        };
+        clearReceipts.onclick = async () => {
+          if (clearReceipts.disabled) return;
+          clearReceipts.disabled = true;
+          try {await removeReceipts(null,'את כל החשבוניות של הסטודיו הזה');}
+          catch (error) {if (current()) receiptStatus.textContent = error.message;}
+          finally {if (current()) clearReceipts.disabled = !receiptRows.length;}
+        };
         const showReceipts = (rows, members = receiptMembers) => {
           receiptRows = rows || []; const selectedMember = memberChoice.value;
           receiptMembers = members || []; receiptList.replaceChildren(); memberChoice.replaceChildren();
@@ -182,6 +269,7 @@
           memberChoice.value = receiptMembers.some(m => String(m.id) === selectedMember)
             ? selectedMember : String(receiptMembers[0]?.id || '');
           receiptSave.disabled = !receiptMembers.length;
+          clearReceipts.disabled = !receiptRows.length;
           for (const row of rows || []) {
             const article = element(document, 'article', undefined, 'native-item');
             article.append(element(document, 'strong', row.title), element(document, 'p',
@@ -194,16 +282,22 @@
                 const result = await request(`/api/community/receipts/${row.id}`, studio);
                 if (!current()) return;
                 if (result.studio_id !== studio || result.receipt_id !== row.id) throw Error('החיבור השתנה. פתחו את החשבוניות מחדש');
-                const bytes = Uint8Array.from(atob(result.content_base64), c => c.charCodeAt(0));
-                const url = URL.createObjectURL(new Blob([bytes], {type:'application/pdf'}));
-                const a = element(document, 'a'); a.href = url; a.download = result.filename;
-                target.append(a); a.click(); a.remove();
-                setTimeout(() => URL.revokeObjectURL(url), 30000);
+                downloadFile(result);
                 receiptStatus.textContent = 'החשבונית נשלחה להורדה';
               } catch (error) {if (current()) receiptStatus.textContent = error.message;}
               finally {if (current()) download.disabled = false;}
             };
             article.append(download); receiptList.append(article);
+            if (canWrite()) {
+              const remove = element(document, 'button', 'מחיקת חשבונית שמורה'); remove.type = 'button';
+              remove.onclick = async () => {
+                if (!current() || !canWrite() || remove.disabled) return;
+                remove.disabled = true;
+                try {await removeReceipts(row.id, row.title);}
+                catch (error) {if (current()) receiptStatus.textContent = error.message;}
+                finally {if (current()) remove.disabled = false;}
+              }; article.append(remove);
+            }
           }
           if (!rows?.length) receiptList.append(element(document, 'p', 'עדיין לא נשמרו כאן חשבוניות מהסטודיו הזה.', 'hint'));
         };
@@ -214,7 +308,7 @@
             const result = await request('/api/community/receipts', studio);
             if (!current()) return;
             if (result.studio_id !== studio) throw Error('הסטודיו השתנה. פתחו את החשבוניות מחדש');
-            showReceipts(result.receipts, result.memberships); receiptStatus.textContent = 'החשבוניות השמורות נטענו';
+            showReceipts(result.receipts, result.memberships); showSources(result); receiptStatus.textContent = 'החשבוניות השמורות נטענו';
           } catch (error) {if (current()) receiptStatus.textContent = error.message;}
           finally {if (current()) receiptRefresh.disabled = false;}
         };
@@ -351,6 +445,7 @@
             if (response.studio_id !== studio) throw Error('הסטודיו השתנה. פתחו את החנות מחדש');
             catalog = response.items || []; inventoryRows(document, inventory, response.memberships);
             showReceipts(response.receipts, response.memberships);
+            showSources(response);
             showCheckout(response.pending_checkout); links.replaceChildren();
             link(response.portal_url, 'בחירת מנוי באתר הרשמי', links);
             link(response.product_portal_url, 'מוצרים בחנות הרשמית', links);

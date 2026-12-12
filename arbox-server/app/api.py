@@ -48,10 +48,8 @@ def has_key(request: Request, x_api_key: str | None) -> bool:
     """Is this a keyed request? compare_digest rather than != — this one
     check guards every booking and every settings write, and a plain
     comparison leaks the key prefix through its own timing."""
-    return secrets.compare_digest(
-        (x_api_key or "").encode(),
-        (ctx(request).settings.api_key or "").encode(),
-    )
+    from .browser_session import authorized
+    return authorized(request, x_api_key)
 
 
 @router.get("/panel/context")

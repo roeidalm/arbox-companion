@@ -216,6 +216,7 @@ class ArboxClient:
         body: dict | None = None,
         _retry: bool = True,
         _not_after: float | None = None,
+        _extra_headers: dict | None = None,
     ) -> Any:
         if not self._access_token:
             await self.login()
@@ -225,7 +226,7 @@ class ArboxClient:
             raise ArboxError("Waitlist acceptance cutoff passed")
         try:
             async with session.request(
-                method, f"{API_BASE}{path}", json=body, headers=self._headers()
+                method, f"{API_BASE}{path}", json=body, headers={**self._headers(), **(_extra_headers or {})}
             ) as resp:
                 if resp.status == 401 and _retry:
                     _LOGGER.warning("401 on %s — re-logging in", path)
@@ -233,7 +234,8 @@ class ArboxClient:
                     # replaced it while we waited for the lock, reuse theirs
                     # rather than running a second password login
                     await self.login(force=True, seen_token=failed_token)
-                    return await self._request(method, path, body, _retry=False)
+                    return await self._request(method, path, body, _retry=False,
+                                               _not_after=_not_after, _extra_headers=_extra_headers)
                 text = await resp.text()
                 try:
                     parsed = json.loads(text)
@@ -418,6 +420,16 @@ class ArboxClient:
                                         "cart": [{**product, "quantity": 1}], "boxes_id": box_id}},
         })
         return result.get("data", {}) if isinstance(result, dict) else {}
+
+    async def invoices(self, box_id: int, identifier: str) -> list[dict]:
+        """Read-only POST used by the official site's My invoices page."""
+        result = await self._request('POST', '/api/v2/site/usersBoxes/invoices', {},
+            _extra_headers={'boxFk': str(box_id), 'identifier': identifier, 'newSite': '1',
+                            'refererName': 'site', 'version': '10', 'lang': 'he'})
+        rows = result.get('data') if isinstance(result, dict) else result
+        if not isinstance(rows, list):
+            raise ArboxError('Unexpected invoice list response')
+        return rows
 
     # ----------------------------------------------------------- write APIs
     # Payloads verified against a HAR capture of the real app (2026-08-26).

@@ -314,3 +314,42 @@ test('waitlist label renders only a verified positive integer, including first p
  assert.equal(waitlistLabel(3),'בהמתנה · מקום 3');
  for(const value of [null,undefined,0,-1,NaN,Infinity,true,'3',{}]) assert.equal(waitlistLabel(value),'בהמתנה');
 });
+
+test('invoice controls persist the selected opt-in, require deletion confirmation and keep download-only distinct', async () => {
+  const doc=document(),host=new Element('section'),calls=[];let approval=false;
+  const row={id:7,title:'Invoice',membership_name:'Jam',created:1797077000};
+  const data={studio_id:10,items:[],memberships:[],receipts:[row],invoice_policy:{auto_save:false},
+    source_documents:[{id:'a'.repeat(32),title:'Source',issued:'2026-12-12',amount:45,disposition:'available'}]};
+  mount({document:doc,host,getStudio:()=>10,confirm:()=>approval,request:async(path,studio,options)=>{
+    calls.push({path,studio,options});return {...data,
+      ...(options?.method==='DELETE'?{receipts:[]}:{}),
+      ...(path.endsWith('/policy')?{invoice_policy:JSON.parse(options.body)}:{}),
+      ...(path.endsWith('/source')?{provider_url:'https://arboxinvoice.co.il/api/document',error:'provider_blocked'}:{})};
+  }});
+  await host.children[2].children[2].onclick();
+  const find=text=>descend(doc.body).find(n=>n.textContent===text);
+  const toggle=descend(doc.body).find(n=>n.type==='checkbox');
+  toggle.checked=true;await toggle.onchange();
+  assert.equal(calls.at(-1).path,'/api/community/receipts/policy');
+  assert.deepEqual(JSON.parse(calls.at(-1).options.body),{auto_save:true});
+  await find('הורדה בלבד — בלי לשמור במערכת').onclick();
+  assert.deepEqual(JSON.parse(calls.at(-1).options.body),{source_id:'a'.repeat(32),action:'download_only'});
+  const provider=find('להורדה אצל ספק החשבונית');
+  assert.equal(provider.target,'_blank');assert.equal(provider.rel,'noopener noreferrer');
+  let count=calls.length;await find('מחיקת חשבונית שמורה').onclick();assert.equal(calls.length,count);
+  approval=true;await find('מחיקת חשבונית שמורה').onclick();
+  assert.equal(calls.at(-1).path,'/api/community/receipts/7');assert.equal(calls.at(-1).options.method,'DELETE');
+  assert.ok(find('העותק הפעיל נמחק. הוא לא יישמר שוב אוטומטית'));
+});
+
+test('read-only invoice panel exposes no saving, source download reservation or deletion actions', async () => {
+  const doc=document(),host=new Element('section');
+  mount({document:doc,host,getStudio:()=>10,canWrite:()=>false,request:async()=>({studio_id:10,
+    receipts:[{id:7,title:'Invoice',created:1797077000}],
+    source_documents:[{id:'a'.repeat(32),title:'Source',disposition:'available'}]})});
+  await host.children[2].children[2].onclick();
+  const nodes=descend(doc.body);
+  assert.equal(nodes.some(n=>n.type==='checkbox'),false);
+  assert.equal(nodes.some(n=>['שמירת מסמך מהסטודיו','הורדה בלבד — בלי לשמור במערכת','מחיקת חשבונית שמורה'].includes(n.textContent)),false);
+  assert.equal(nodes.some(n=>n.textContent==='הורדת חשבונית'),true);
+});

@@ -471,10 +471,11 @@ class ReceiptBody(BaseModel):
 
 @router.get('/community/receipts')
 async def receipts(request: Request, response: Response, x_api_key: str | None = Header(None)):
+    from .invoice_sync import view
     s = state_for(request, x_api_key)
     response.headers['Cache-Control'] = 'no-store'
     return {'studio_id': s.syncer.box_id, 'receipts': await s.store.purchase_receipts(receipt_scope(s)),
-            'memberships': owned_memberships(await s.store.get_meta('memberships') or [])}
+            'memberships': owned_memberships(await s.store.get_meta('memberships') or []),**await view(s.rules_engine)}
 
 
 @router.post('/community/receipts')
@@ -562,6 +563,7 @@ def shop_products(data, studio_id, location_id):
 
 @router.get("/community/shop")
 async def shop(request: Request, x_api_key: str | None = Header(None)):
+    from .invoice_sync import view
     s = state_for(request, x_api_key)
     await s.syncer.ensure_identity()
     try:
@@ -581,7 +583,7 @@ async def shop(request: Request, x_api_key: str | None = Header(None)):
             "memberships": owned_memberships(await s.store.get_meta('memberships') or []),
             "inventory_checked_at": await s.store.get_meta(checkout_key(s) + ':checked'),
             "receipts": await s.store.purchase_receipts(receipt_scope(s)),
-            "pending_checkout": checkout_view(pending) if pending else None}
+            "pending_checkout": checkout_view(pending) if pending else None,**await view(s.rules_engine)}
 
 
 @router.post('/community/shop/refresh')

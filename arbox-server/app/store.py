@@ -29,6 +29,19 @@ CREATE TABLE IF NOT EXISTS purchase_receipts (
     pdf BLOB NOT NULL,
     UNIQUE(scope, sha256)
 );
+CREATE TABLE IF NOT EXISTS invoice_sources (
+    scope TEXT NOT NULL,
+    id TEXT NOT NULL,
+    title TEXT NOT NULL,
+    issued TEXT NOT NULL,
+    amount TEXT,
+    url TEXT NOT NULL,
+    disposition TEXT NOT NULL DEFAULT 'pending',
+    receipt_id INTEGER,
+    error TEXT,
+    retry_after REAL NOT NULL DEFAULT 0,
+    PRIMARY KEY(scope,id)
+);
 CREATE TABLE IF NOT EXISTS sessions (
     schedule_id       INTEGER PRIMARY KEY,
     box_id            INTEGER,                -- studio/box this class belongs to
@@ -2290,6 +2303,39 @@ class Store:
         cur = await self.db.execute('SELECT id,membership_id FROM purchase_receipts WHERE scope=? AND sha256=?',
                                     (scope, digest))
         return dict(await cur.fetchone())
+
+    async def invoice_sources(self, scope):
+        cur = await self.db.execute('SELECT * FROM invoice_sources WHERE scope=? ORDER BY issued DESC,id DESC', (scope,))
+        return [dict(row) for row in await cur.fetchall()]
+
+    async def upsert_invoice_source(self, scope, row):
+        await self.db.execute('INSERT INTO invoice_sources(scope,id,title,issued,amount,url) VALUES(?,?,?,?,?,?) '
+            'ON CONFLICT(scope,id) DO UPDATE SET url=excluded.url,title=excluded.title,issued=excluded.issued,amount=excluded.amount',
+            (scope,row['id'],row['title'],row['issued'],row['amount'],row['url']))
+        await self.db.commit()
+
+    async def invoice_decision(self, scope, source_id, disposition, *, receipt_id=None, error=None, retry_after=0):
+        await self.db.execute('UPDATE invoice_sources SET disposition=?,receipt_id=?,error=?,retry_after=? WHERE scope=? AND id=?',
+            (disposition,receipt_id,error,retry_after,scope,source_id))
+        await self.db.commit()
+
+    async def delete_purchase_receipts(self, scope, receipt_id=None):
+        """Remove active PDFs and retain hashes to prevent automatic reimport."""
+        clause = 'scope=?' + (' AND id=?' if receipt_id is not None else '')
+        args = (scope,receipt_id) if receipt_id is not None else (scope,)
+        cur = await self.db.execute('SELECT id,sha256 FROM purchase_receipts WHERE '+clause, args)
+        rows = [dict(row) for row in await cur.fetchall()]
+        await self.db.execute('PRAGMA secure_delete=ON')
+        for row in rows:
+            await self.db.execute('INSERT OR REPLACE INTO meta(key,value) VALUES(?,?)',
+                ('invoice_deleted:'+scope+':'+row['sha256'], 'true'))
+            await self.db.execute("UPDATE invoice_sources SET disposition='skip',receipt_id=NULL,error=NULL WHERE scope=? AND receipt_id=?", (scope,row['id']))
+        await self.db.execute('DELETE FROM purchase_receipts WHERE '+clause, args)
+        if receipt_id is None:
+            await self.db.execute("UPDATE invoice_sources SET disposition='skip',receipt_id=NULL,error=NULL WHERE scope=?", (scope,))
+        await self.db.commit()
+        await self.db.execute('PRAGMA wal_checkpoint(TRUNCATE)')
+        return len(rows)
 
     async def claim_notice(self, key: str, receipt: dict) -> bool:
         """Atomically reserve an upstream event before attempting delivery."""

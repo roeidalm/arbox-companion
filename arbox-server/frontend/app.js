@@ -1,5 +1,5 @@
 /* Arbox frontend — vanilla JS, reads the server's SQLite-backed API.
-   The API key (needed for actions) lives in localStorage after setup. */
+   Owner authentication restores a signed browser session after setup. */
 
 const $ = (sel) => document.querySelector(sel);
 const $$ = (sel) => [...document.querySelectorAll(sel)];
@@ -8,6 +8,7 @@ const initialHistoryRequested = new URLSearchParams(location.search).has("histor
 
 const state = {
   apiKey: null,
+  browserSession: false,
   weekStart: new Date(),                // anchor replaced with studio today at boot
   calMode: "week",                       // "day" | "week" | "month"
   coach: null,
@@ -133,7 +134,7 @@ async function loadWatchlist() {
 }
 
 async function ensureMemberships() {
-  if (!state.apiKey || state.memberships.length) return;
+  if (!canAct() || state.memberships.length) return;
   try {
     const s = await api("/api/settings");
     state.memberships = s.available_memberships || [];
@@ -144,7 +145,7 @@ async function ensureMemberships() {
 }
 
 async function loadStudioSwitch({useDefault = false} = {}) {
-  if (!state.apiKey) return;
+  if (!canAct()) return;
   const host = $("#studioSwitch");
   try {
     const d = await StudioNavigation.load(api, {useDefault});
@@ -261,7 +262,7 @@ function chooseSessionMembership(s) {
 }
 
 async function toggleWatch(s, btn) {
-  if (!state.apiKey) { toast("צריך מפתח API כדי לסמן שיעורים"); return; }
+  if (!canAct()) { toast("צריך מפתח API כדי לסמן שיעורים"); return; }
   const on = state.watchlist.has(s.schedule_id);
   btn.disabled = true;
   try {
@@ -452,17 +453,14 @@ function rangeLabel(mode, anchor) {
 
 function addDays(d, n) { const x = new Date(d); x.setDate(x.getDate() + n); return x; }
 
+function canAct() { return Boolean(state.apiKey || state.browserSession); }
+
 async function api(path, opts = {}) {
-  const headers = { "Content-Type": "application/json", ...(opts.headers || {}) };
+  const headers = { "Content-Type": "application/json", "X-Requested-With":"XMLHttpRequest", ...(opts.headers || {}) };
   if (state.apiKey) headers["X-Api-Key"] = state.apiKey;
-  const resp = await fetch(path, { ...opts, headers });
-  let body = null;
-  try { body = await resp.json(); } catch (e) {}
-  if (!resp.ok) {
-    const detail = body && body.detail ? body.detail : resp.status;
-    throw new Error(detail);
-  }
-  return body;
+  const resp = await fetch(path, { ...opts, headers, redirect: 'manual', credentials: 'same-origin', cache: 'no-store' });
+  try { return await ArboxBrowserAuth.json(resp); }
+  catch (error) { if (error.authRequired) showBootError(error); throw error; }
 }
 
 function calendarLinks(scheduleId) {
@@ -636,23 +634,29 @@ function showBootError(err) {
   box.hidden = false;
   box.innerHTML = "";
   const h = document.createElement("h2");
-  h.textContent = "השרת לא מגיב";
+  h.textContent = err?.authRequired ? "צריך לחדש את ההתחברות" : "השרת לא מגיב";
   const p = document.createElement("p");
   p.className = "hint";
-  p.textContent = (err && err.message ? err.message + " · " : "") +
-    "אם השרת מתעדכן כרגע, זה ייקח כמה שניות. אנסה שוב אוטומטית.";
+  p.textContent = err?.authRequired ? "ההתחברות החיצונית פגה. לחצו כדי להתחבר ולחזור למסך הזה."
+    : (err && err.message ? err.message + " · " : "") + "אם השרת מתעדכן כרגע, זה ייקח כמה שניות. אנסה שוב אוטומטית.";
   const b = document.createElement("button");
   b.className = "rbtn";
-  b.textContent = "נסה שוב";
-  b.onclick = () => { box.hidden = true; boot(); };
+  b.textContent = err?.authRequired ? "התחברות מחדש" : "נסה שוב";
+  b.onclick = () => { if (err?.authRequired) { window.location.assign(ArboxBrowserAuth.returnPath(location)); return; } box.hidden = true; boot(); };
   box.append(h, p, b);
   clearTimeout(showBootError._t);
-  showBootError._t = setTimeout(() => { box.hidden = true; boot(); }, 5000);
+  if (!err?.authRequired) showBootError._t = setTimeout(() => { box.hidden = true; boot(); }, 5000);
 }
 
 async function boot() {
   let health;
-  try { health = await api("/api/health"); }
+  try {
+    health = await api("/api/health");
+    if (health.configured) {
+      state.browserSession = await ArboxBrowserAuth.restore(api, state.apiKey, () => sessionStorage);
+      if (!state.browserSession) state.apiKey = null;
+    }
+  }
   catch (e) { showBootError(e); return; }
   state.serverTz = health.timezone || undefined;
   showFixedStudio(health.studio);
@@ -662,7 +666,7 @@ async function boot() {
     $("#view-setup").hidden = false;
     return;
   }
-  if (!state.apiKey) {
+  if (!canAct()) {
     $$(".view").forEach((v) => { v.hidden = true; });
     $("#view-key").hidden = false;
     return;
@@ -708,10 +712,23 @@ $("#setupBtn").addEventListener("click", async () => {
   }
 });
 
-$("#keyBtn").addEventListener("click", () => {
-  state.apiKey = $("#keyInput").value.trim();
-  try { localStorage.setItem("arbox_api_key", state.apiKey); } catch (e) {}
-  boot();
+$("#keyBtn").addEventListener("click", async () => {
+  const candidate = $("#keyInput").value.trim();
+  try {
+    const response = await fetch('/api/browser-session', {method:'POST', headers:{'Content-Type':'application/json','X-Api-Key':candidate,'X-Requested-With':'XMLHttpRequest'}, body:'{}',redirect:'manual',credentials:'same-origin'});
+    await ArboxBrowserAuth.json(response);
+    state.apiKey = candidate; state.browserSession = true;
+    try { localStorage.setItem("arbox_api_key", candidate); } catch (_) {}
+    $("#keyInput").value = ''; boot();
+  } catch (error) { toast(error.message); }
+});
+$("#deviceLogout").addEventListener('click', async () => {
+  try {
+    await api('/api/browser-session', {method:'DELETE',body:'{}'});
+    state.apiKey = null; state.browserSession = false;
+    try { localStorage.removeItem('arbox_api_key'); sessionStorage.removeItem('arbox_view_key'); } catch (_) {}
+    boot();
+  } catch (error) { toast(error.message); }
 });
 $("#keySkip").addEventListener("click", () => { window.location.assign('/view'); });
 
@@ -958,7 +975,7 @@ async function loadSchedule(refresh = false) {
   // entering with stale data (>15 min) -> refresh from Arbox once, automatically.
   // Only with a key: making the server call Arbox is an action, not a view, so
   // a view-only browser would just collect a 401 and a toast it cannot act on.
-  if (state.apiKey && !state.autoRefreshed && data.last_sync &&
+  if (canAct() && !state.autoRefreshed && data.last_sync &&
       Date.now() - new Date(data.last_sync).getTime() > 15 * 60 * 1000) {
     state.autoRefreshed = true;
     refreshNow(null);
@@ -1024,7 +1041,7 @@ function renderSchedule() {
 }
 
 function standbyPolicyButton(s) {
-  if (!state.apiKey || s.booking_option === 'past' || s.user_booked != null) return null;
+  if (!canAct() || s.booking_option === 'past' || s.user_booked != null) return null;
   const studio = state.selectedStudioId;
   const button = document.createElement('button');
   button.type = 'button'; button.className = 'standby-policy-button'; button.textContent = 'אישור מקום בהמתנה';
@@ -1095,7 +1112,7 @@ function renderSession(s) {
   const cap = document.createElement("span");
   cap.className = "cap";
   const capacity = `${s.registered ?? "?"}/${s.max_users ?? "?"} רשומים`;
-  if (state.apiKey) cap.append(attendeesButton(s, `👥 ${capacity} ›`));
+  if (canAct()) cap.append(attendeesButton(s, `👥 ${capacity} ›`));
   else cap.textContent = capacity;
   if (s.free > 0) cap.append(` · ${s.free} פנויים`);
   row2.appendChild(cap);
@@ -1127,7 +1144,7 @@ function renderSession(s) {
 const pinIsStatus = () => state.view === "mine";
 
 function automationStrategyButton(s) {
-  if (!state.apiKey || !(s.watched || s.planning_source === 'autobook' || state.watchlist.has(s.schedule_id)) || s.user_booked != null || s.user_in_standby != null || ['uncertain','session_changed'].includes(s.planning?.state)) return null;
+  if (!canAct() || !(s.watched || s.planning_source === 'autobook' || state.watchlist.has(s.schedule_id)) || s.user_booked != null || s.user_in_standby != null || ['uncertain','session_changed'].includes(s.planning?.state)) return null;
   const button = document.createElement('button'); button.textContent = 'מסלול הרשמה לשיעור הזה';
   button.onclick = async () => {
     const studio = state.selectedStudioId, watch = state.watchEntries?.get(s.schedule_id);
@@ -1269,7 +1286,7 @@ function scheduledButton(s, what) {
 }
 
 async function doAction(kind, s, btn, lateCancel = false, cancelReason = null) {
-  if (!state.apiKey) { toast("צריך מפתח API כדי לבצע פעולות"); return; }
+  if (!canAct()) { toast("צריך מפתח API כדי לבצע פעולות"); return; }
   if (btn.disabled) return;
   const studio = state.selectedStudioId;
   const when = `${s.category_name || "שיעור"} · ${s.date} ${s.start_time}`;
@@ -1497,7 +1514,7 @@ async function renderStudioMemberships(profile) {
           }, close: () => { editorHost.replaceChildren(); loadProfile(); }});
         editorHost.append(editor); editor.querySelector('input,button')?.focus();
       };
-      body.append(policyUI.policySummary(member, state.apiKey ? edit : null), editorHost);
+      body.append(policyUI.policySummary(member, canAct() ? edit : null), editorHost);
       host.append(ui.membershipDisclosure(member, body));
     }
     if (!policies.memberships?.length) host.append(document.createTextNode('לא נמצאו מנויים בסטודיו הזה'));
@@ -1629,7 +1646,7 @@ async function renderMineData(data, studio, quotaLoad) {
     c.appendChild(grow);
     const badge = statusBadge(s);
     if (badge) c.appendChild(badge);
-    if (state.apiKey) c.appendChild(attendeesButton(s));
+    if (canAct()) c.appendChild(attendeesButton(s));
     if (!s.automation_skipped) c.appendChild(calendarLinks(s.schedule_id));
     const uncertain = s.planning?.state === 'uncertain';
     const act = uncertain ? null : s.planning_source === "autobook" ? occurrenceSkipButton(s) : actionButton(s);
@@ -1659,7 +1676,7 @@ function occurrenceSkipButton(s) {
   b.textContent = s.automation_skipped ? "החזר אוטומציה למועד הזה" : "דלג על השיעור הזה";
   b.title = "השינוי חל רק על המועד הזה; כלל האוטומציה ממשיך כרגיל";
   b.onclick = async () => {
-    if (!state.apiKey) { toast("צריך מפתח API כדי לבצע פעולות"); return; }
+    if (!canAct()) { toast("צריך מפתח API כדי לבצע פעולות"); return; }
     b.disabled = true;
     try {
       await api(`/api/automations/occurrences/${s.schedule_id}/skip`, {
@@ -1832,7 +1849,7 @@ function hoverSummary(x, events) {
 }
 
 async function setAttendance(x, status) {
-  if (!state.apiKey) { toast("צריך מפתח API כדי לעדכן הגעה"); return; }
+  if (!canAct()) { toast("צריך מפתח API כדי לעדכן הגעה"); return; }
   let reason = {};
   if (status === "missed") {
     reason = await chooseReason("למה לא הגעת?", "אפשר לשנות את הסימון גם בהמשך.");

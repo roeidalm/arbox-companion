@@ -8,7 +8,7 @@ import {calendarLinks} from './session-calendar.js?v=1';
 import {filterPicker, workoutSummary} from './filter-picker.js?v=2';
 import './attendees.js?v=4';
 import './cancel-confirmation.js?v=1';
-import './native-features.js?v=9';
+import './native-features.js?v=10';
 
 const TABS = [
   ["overview", "◈", "סקירה"],
@@ -1203,7 +1203,17 @@ export class ArboxAppPanel extends HTMLElement {
         throw Error('החיבור השתנה. פתחו את החלון מחדש');
       return result.data;
     }
+    if (url.pathname === '/api/community/receipts/policy' && options.method === 'PUT')
+      return this.act('receipt_policy', JSON.parse(options.body), this.context(), {close:false});
+    if (options.method === 'DELETE' && /^\/api\/community\/receipts(\/\d+)?$/.test(url.pathname)) {
+      const id = url.pathname.match(/\/(\d+)$/);
+      return this.act(id ? 'receipt_delete' : 'receipt_clear', id ? {receipt_id:Number(id[1])} : {}, this.context(), {close:false});
+    }
     if (options.method === 'POST') {
+      if (url.pathname === '/api/community/receipts/refresh')
+        return this.act('receipt_refresh', {}, this.context(), {close:false});
+      if (url.pathname === '/api/community/receipts/source')
+        return this.act('receipt_source', JSON.parse(options.body), this.context(), {close:false});
       if (url.pathname === '/api/community/receipts')
         return this.act('receipt_save', JSON.parse(options.body), this.context(), {close:false});
       if (url.pathname === '/api/community/shop/refresh')

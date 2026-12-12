@@ -25,13 +25,27 @@ Settings → Notifications can opt into forwarding new Arbox inbox updates every
 five minutes through the existing channels' **studio messages** kind. Initial
 history is not resent and Moveom's device push registration is untouched.
 See the [Moveom investigation and verification boundary](docs/moveom-parity.md).
-**My classes → כרטיסיות וחנות → חשבוניות וקבלות** archives the studio's original
-PDF against an owned membership (up to 512 KB) and downloads it in both web and HA.
-Documents remain after the purchase comparison closes or the membership expires.
-They are private to the account/studio, deduplicated by content, and included in
-the server database backup. Attach the PDF received from the studio; the hosted
-checkout does not automatically send its receipt to Companion. Uploading a file
-does not verify a payment or charge the card. Requires server 1.72.0 / HA 3.12.0.
+**My classes → כרטיסיות וחנות → חשבוניות וקבלות** offers per-studio opt-in
+archiving for new invoices, download only without archiving, and individual or
+studio-wide removal. Auto-save starts with future documents; old documents need
+an explicit Save. Deleted or download-only documents are excluded from later
+automatic archiving. Existing backups and files already downloaded remain separate.
+
+Original PDFs (up to 512 KB) are private to the account/studio and deduplicated
+by content. You can still attach a studio PDF to a selected owned membership;
+automatically discovered documents remain unassigned because the source does not
+identify the purchased card. Uploading never charges a card or proves payment.
+The official invoice list is readable, but the provider currently blocks server
+PDF retrieval with Cloudflare. A blocked fetch is shown honestly and offers an
+original provider link; automatic PDF capture has not been verified live.
+Requires server 1.73.0 / HA 3.13.0.
+
+The website now restores an owner-authorized, Secure/HttpOnly browser session
+without depending on local storage, and sends expired outer-login sessions back
+through the page route rather than an API URL. A first connection is still needed
+on a device with neither credential nor session. Physical iPhone home-screen
+reopening must be verified on the device after this upgrade.
+
 Active waitlists are checked every minute. Arbox can promote automatically or
 require approval. Settings → Studio → “כשמתפנה מקום בהמתנה” lets you choose
 manual approval, automatic approval, or automatic approval only at least X

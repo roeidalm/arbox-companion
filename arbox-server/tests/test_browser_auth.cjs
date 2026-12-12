@@ -21,3 +21,12 @@ test('temporary network and Cloudflare failures retain recovery rather than pret
   assert.equal(auth.returnPath({pathname:'/api/health'}),'/schedule');
   assert.equal(auth.returnPath({pathname:'//attacker.example'}),'/schedule');
 });
+
+test('blocked browser storage getters still allow restoration with the secure cookie', async () => {
+  const auth=require('../frontend/browser-auth.js');let calls=0;
+  assert.equal(await auth.restore(async(path,options)=>{
+    calls++;assert.equal(path,'/api/browser-session');assert.equal(options.headers,undefined);
+    return {authenticated:true};
+  },null,()=>{throw Error('SecurityError: Storage disabled');}),true);
+  assert.equal(calls,1);
+});

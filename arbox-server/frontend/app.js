@@ -1,5 +1,5 @@
 /* Arbox frontend — vanilla JS, reads the server's SQLite-backed API.
-   The API key (needed for actions) lives in localStorage after setup. */
+   Owner authentication restores a signed browser session after setup. */
 
 const $ = (sel) => document.querySelector(sel);
 const $$ = (sel) => [...document.querySelectorAll(sel)];
@@ -637,8 +637,8 @@ function showBootError(err) {
   h.textContent = err?.authRequired ? "צריך לחדש את ההתחברות" : "השרת לא מגיב";
   const p = document.createElement("p");
   p.className = "hint";
-  p.textContent = (err && err.message ? err.message + " · " : "") +
-    "אם השרת מתעדכן כרגע, זה ייקח כמה שניות. אנסה שוב אוטומטית.";
+  p.textContent = err?.authRequired ? "ההתחברות החיצונית פגה. לחצו כדי להתחבר ולחזור למסך הזה."
+    : (err && err.message ? err.message + " · " : "") + "אם השרת מתעדכן כרגע, זה ייקח כמה שניות. אנסה שוב אוטומטית.";
   const b = document.createElement("button");
   b.className = "rbtn";
   b.textContent = err?.authRequired ? "התחברות מחדש" : "נסה שוב";
@@ -653,7 +653,7 @@ async function boot() {
   try {
     health = await api("/api/health");
     if (health.configured) {
-      state.browserSession = await ArboxBrowserAuth.restore(api, state.apiKey, sessionStorage);
+      state.browserSession = await ArboxBrowserAuth.restore(api, state.apiKey, () => sessionStorage);
       if (!state.browserSession) state.apiKey = null;
     }
   }

@@ -18,7 +18,7 @@
   }
   async function restore(request, key, storage) {
     let candidate = key;
-    if (!candidate) { try { candidate = storage?.getItem('arbox_view_key'); } catch (_) {} }
+    if (!candidate) { try { candidate = (typeof storage === 'function' ? storage() : storage)?.getItem('arbox_view_key'); } catch (_) {} }
     try {
       const result = await request('/api/browser-session', {method:'POST', body:'{}',
         ...(candidate ? {headers:{'X-Api-Key':candidate}} : {})});

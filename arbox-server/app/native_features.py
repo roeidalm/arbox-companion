@@ -6,6 +6,8 @@ with the studio: payLater is not a safe replacement for a payment gateway.
 from __future__ import annotations
 
 import hashlib
+import base64
+import binascii
 import json
 import re
 import secrets
@@ -14,7 +16,7 @@ from decimal import Decimal, InvalidOperation
 from typing import Literal
 from urllib.parse import urlencode
 
-from fastapi import APIRouter, Header, HTTPException, Query, Request
+from fastapi import APIRouter, Header, HTTPException, Query, Request, Response
 from pydantic import BaseModel, Field
 
 from .arbox_client import ArboxError
@@ -453,6 +455,73 @@ def checkout_key(s):
     return 'shop_checkout:' + scope(s.rules_engine)
 
 
+MAX_RECEIPT_BYTES = 512 * 1024
+
+
+def receipt_scope(s):
+    from .standby_policy import scope
+    return scope(s.rules_engine)
+
+
+class ReceiptBody(BaseModel):
+    membership_id: int = Field(strict=True, gt=0)
+    title: str = Field(min_length=1, max_length=100)
+    content_base64: str = Field(min_length=12, max_length=4 * ((MAX_RECEIPT_BYTES + 2) // 3))
+
+
+@router.get('/community/receipts')
+async def receipts(request: Request, response: Response, x_api_key: str | None = Header(None)):
+    s = state_for(request, x_api_key)
+    response.headers['Cache-Control'] = 'no-store'
+    return {'studio_id': s.syncer.box_id, 'receipts': await s.store.purchase_receipts(receipt_scope(s)),
+            'memberships': owned_memberships(await s.store.get_meta('memberships') or [])}
+
+
+@router.post('/community/receipts')
+async def save_receipt(body: ReceiptBody, request: Request, response: Response,
+                       x_api_key: str | None = Header(None)):
+    """Archive a user-provided original PDF, without fetching third-party URLs.
+
+    A saved document is not provider-verified proof of payment. The bytes are
+    never rendered by the server or served unauthenticated on the app origin.
+    """
+    s = state_for(request, x_api_key)
+    title = body.title.strip()
+    if not title:
+        raise HTTPException(422, 'יש לתת לחשבונית שם או מספר')
+    member = next((m for m in owned_memberships(await s.store.get_meta('memberships') or [])
+                   if m['id'] == body.membership_id), None)
+    if not member:
+        raise HTTPException(409, 'הכרטיסייה אינה בחשבון ובסטודיו הנבחרים. רעננו את הכרטיסיות')
+    try:
+        pdf = base64.b64decode(body.content_base64, validate=True)
+    except (ValueError, binascii.Error):
+        raise HTTPException(422, 'קובץ החשבונית אינו תקין')
+    if (len(pdf) > MAX_RECEIPT_BYTES or not pdf.startswith(b'%PDF-')
+            or b'%%EOF' not in pdf[-1024:]):
+        raise HTTPException(422, 'יש לבחור קובץ PDF בגודל עד 512 KB')
+    saved = await s.store.save_purchase_receipt(receipt_scope(s), member, title,
+        hashlib.sha256(pdf).hexdigest(), time.time(), pdf)
+    if saved['membership_id'] != member['id']:
+        raise HTTPException(409, 'החשבונית הזאת כבר שמורה בחשבון לצד כרטיסייה אחרת')
+    response.headers['Cache-Control'] = 'no-store'
+    return {'studio_id': s.syncer.box_id, 'receipt_id': saved['id'],
+            'receipts': await s.store.purchase_receipts(receipt_scope(s))}
+
+
+@router.get('/community/receipts/{receipt_id}')
+async def receipt_file(receipt_id: int, request: Request, response: Response,
+                       x_api_key: str | None = Header(None)):
+    s = state_for(request, x_api_key)
+    saved = await s.store.purchase_receipt(receipt_scope(s), receipt_id)
+    if not saved:
+        raise HTTPException(404, 'החשבונית לא נמצאה בחשבון ובסטודיו הנבחרים')
+    response.headers['Cache-Control'] = 'no-store'
+    return {'studio_id': s.syncer.box_id, 'receipt_id': saved['id'],
+            'filename': f'arbox-invoice-{saved["id"]}.pdf',
+            'content_base64': base64.b64encode(saved['pdf']).decode('ascii')}
+
+
 async def pending_checkout(s):
     saved = await s.store.get_meta(checkout_key(s))
     if not isinstance(saved, dict) or not 0 <= time.time() - saved.get('created', 0) < CHECKOUT_SECONDS:
@@ -511,6 +580,7 @@ async def shop(request: Request, x_api_key: str | None = Header(None)):
             "portal_url": portal, "product_portal_url": portal.replace('/membership?', '/shop?') if portal else None,
             "memberships": owned_memberships(await s.store.get_meta('memberships') or []),
             "inventory_checked_at": await s.store.get_meta(checkout_key(s) + ':checked'),
+            "receipts": await s.store.purchase_receipts(receipt_scope(s)),
             "pending_checkout": checkout_view(pending) if pending else None}
 
 

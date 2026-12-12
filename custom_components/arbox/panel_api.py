@@ -33,12 +33,15 @@ READS = {
     "community_standby_policy": ("/standby-policy", {"studio_id"}),
     "community_shop": ("/community/shop", {"studio_id"}),
     "community_shop_detail": ("/community/shop/{id}", {"product_id", "studio_id"}),
+    "community_receipts": ("/community/receipts", {"studio_id"}),
+    "community_receipt_file": ("/community/receipts/{id}", {"receipt_id", "studio_id"}),
 }
 # Method, path, path identifier, permitted JSON fields. Identifiers must be integers.
 ACTIONS = {
     "google_calendar_sync": ("POST", "/calendar/google/sync", None, set()),
     "membership_refresh": ("POST", "/memberships/refresh", None, set()),
     "shop_refresh": ("POST", "/community/shop/refresh", None, set()),
+    "receipt_save": ("POST", "/community/receipts", None, {"membership_id", "title", "content_base64"}),
     "shop_checkout": ("POST", "/community/shop/{id}/checkout", "product_id", set()),
     "shop_checkout_check": ("POST", "/community/shop/checkout/check", None, {"token"}),
     "shop_checkout_dismiss": ("POST", "/community/shop/checkout/dismiss", None, {"token"}),
@@ -180,11 +183,11 @@ async def ws_read(hass, connection, msg):
             expected_studio = params.pop("studio_id", None)
             if type(expected_studio) is not int or expected_studio < 1:
                 raise PanelError("invalid_input", "מזהה סטודיו לא תקין")
-            if msg["resource"] == "community_shop_detail":
-                product_id = params.pop("product_id", None)
-                if type(product_id) is not int or product_id < 1:
+            if msg["resource"] in ("community_shop_detail", "community_receipt_file"):
+                identifier = params.pop("product_id" if msg["resource"] == "community_shop_detail" else "receipt_id", None)
+                if type(identifier) is not int or identifier < 1:
                     raise PanelError("invalid_input", "מזהה מוצר לא תקין")
-                path = path.format(id=product_id)
+                path = path.format(id=identifier)
         context = await coalesced(hass, (msg["entry_id"], id(coordinator), "context"),
                                   lambda: request(coordinator, "GET", "/panel/context"))
         if not isinstance(context, dict) or not context.get("studio_id"):

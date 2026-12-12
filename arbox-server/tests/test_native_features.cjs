@@ -208,13 +208,51 @@ test('a restored checkout stays scoped and read-only HA cannot prepare or check 
   }
 });
 
+test('receipt attachment saves the selected card and original bytes without a payment call', async () => {
+  const doc=document(), host=new Element('section'), calls=[];
+  const members=[{id:101,plan:'Monthly'},{id:102,plan:'Jam Pass'}];
+  mount({document:doc,host,getStudio:()=>10,request:async(path,studio,options)=>{
+    calls.push({path,studio,options});return {studio_id:10,items:[],memberships:members,receipts:[]};
+  }});
+  await host.children[2].children[2].onclick();
+  const nodes=descend(doc.body), bytes=new TextEncoder().encode('%PDF-1.7\noriginal\n%%EOF');
+  const input=nodes.find(n=>n.type==='file'); input.files=[{size:bytes.length,arrayBuffer:async()=>bytes.buffer}];
+  nodes.find(n=>n.attributes['aria-label']==='שם או מספר החשבונית').value='Invoice 13586';
+  nodes.find(n=>n.attributes['aria-label']==='הכרטיסייה שאליה לצרף את החשבונית').value='102';
+  await nodes.find(n=>n.tagName==='form').onsubmit({preventDefault(){}});
+  assert.equal(calls.length,2);assert.equal(calls[1].path,'/api/community/receipts');
+  assert.equal(calls[1].studio,10);
+  assert.deepEqual(JSON.parse(calls[1].options.body),{membership_id:102,title:'Invoice 13586',content_base64:Buffer.from(bytes).toString('base64')});
+  assert.ok(descend(doc.body).some(n=>n.textContent.includes('החשבונית נשמרה לצד הכרטיסייה')));
+});
+
+test('receipt upload stops after a studio switch during file reading and read-only HA offers downloads only', async () => {
+  const doc=document(),host=new Element('section'), file=deferred(),calls=[];let studio=10;
+  mount({document:doc,host,getStudio:()=>studio,request:async path=>{
+    calls.push(path);return {studio_id:10,items:[],memberships:[{id:102,plan:'Jam Pass'}]};
+  }});
+  await host.children[2].children[2].onclick();
+  const nodes=descend(doc.body);nodes.find(n=>n.type==='file').files=[{size:40,arrayBuffer:()=>file.promise}];
+  nodes.find(n=>n.attributes['aria-label']==='שם או מספר החשבונית').value='Invoice';
+  const writing=nodes.find(n=>n.tagName==='form').onsubmit({preventDefault(){}});
+  studio=11;file.resolve(new ArrayBuffer(40));await writing;
+  assert.deepEqual(calls,['/api/community/shop']);
+  const readDoc=document(), readHost=new Element('section');
+  mount({document:readDoc,host:readHost,getStudio:()=>10,canWrite:()=>false,request:async()=>({studio_id:10,
+    receipts:[{id:7,title:'Invoice 13586',membership_name:'Jam Pass',created:1797077000}]})});
+  await readHost.children[2].children[2].onclick();
+  const readNodes=descend(readDoc.body);
+  assert.equal(readNodes.some(n=>n.type==='file'),false);
+  assert.equal(readNodes.some(n=>n.textContent==='הורדת חשבונית'),true);
+});
+
 test('shop search includes verified class eligibility and filters product kinds', async () => {
   const doc=document(),host=new Element('section');
   mount({document:doc,host,getStudio:()=>10,request:async()=>({studio_id:10,items:[
     {id:1,kind:'session',name:'Entry card',limitations:[{header:'Available Classes',values:['Open Jam']}]},
     {id:2,kind:'plan',name:'Monthly acro'}]})});
   await host.children[2].children[2].onclick();
-  const search=descend(doc.body).find(n=>n.type==='search'),filter=descend(doc.body).find(n=>n.tagName==='select');
+  const search=descend(doc.body).find(n=>n.type==='search'),filter=descend(doc.body).find(n=>n.attributes['aria-label']==='סוג מוצר בחנות');
   search.value='open jam';search.oninput();
   assert.equal(descend(doc.body).filter(n=>n.tagName==='article').length,1);
   filter.value='plan';filter.onchange();

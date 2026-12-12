@@ -25,6 +25,13 @@ Settings → Notifications can opt into forwarding new Arbox inbox updates every
 five minutes through the existing channels' **studio messages** kind. Initial
 history is not resent and Moveom's device push registration is untouched.
 See the [Moveom investigation and verification boundary](docs/moveom-parity.md).
+**My classes → כרטיסיות וחנות → חשבוניות וקבלות** archives the studio's original
+PDF against an owned membership (up to 512 KB) and downloads it in both web and HA.
+Documents remain after the purchase comparison closes or the membership expires.
+They are private to the account/studio, deduplicated by content, and included in
+the server database backup. Attach the PDF received from the studio; the hosted
+checkout does not automatically send its receipt to Companion. Uploading a file
+does not verify a payment or charge the card. Requires server 1.72.0 / HA 3.12.0.
 Active waitlists are checked every minute. Arbox can promote automatically or
 require approval. Settings → Studio → “כשמתפנה מקום בהמתנה” lets you choose
 manual approval, automatic approval, or automatic approval only at least X

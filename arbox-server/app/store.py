@@ -8,6 +8,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import os
 from datetime import date, datetime, timedelta
 from typing import Any
 
@@ -17,6 +18,17 @@ from .planning_intent import snapshot, change, description
 _LOGGER = logging.getLogger(__name__)
 
 SCHEMA = """
+CREATE TABLE IF NOT EXISTS purchase_receipts (
+    id INTEGER PRIMARY KEY,
+    scope TEXT NOT NULL,
+    membership_id INTEGER NOT NULL,
+    membership_name TEXT NOT NULL,
+    title TEXT NOT NULL,
+    sha256 TEXT NOT NULL,
+    created REAL NOT NULL,
+    pdf BLOB NOT NULL,
+    UNIQUE(scope, sha256)
+);
 CREATE TABLE IF NOT EXISTS sessions (
     schedule_id       INTEGER PRIMARY KEY,
     box_id            INTEGER,                -- studio/box this class belongs to
@@ -407,6 +419,15 @@ class Store:
 
     async def open(self) -> None:
         self._db = await aiosqlite.connect(self._path)
+        # The database now also holds original financial documents. Keep it
+        # and any existing SQLite sidecars readable only by the service owner.
+        if self._path != ':memory:':
+            os.chmod(self._path, 0o600)
+            for suffix in ('-wal', '-shm', '-journal'):
+                try:
+                    os.chmod(str(self._path) + suffix, 0o600)
+                except FileNotFoundError:
+                    pass
         self._db.row_factory = aiosqlite.Row
         await self._db.executescript(SCHEMA)
         # Removed in 1.63.0: only occupancy-learning data, across all studios.
@@ -2247,6 +2268,28 @@ class Store:
             cur = await self.db.execute("SELECT value FROM meta WHERE key=?", (key,))
             r = await cur.fetchone()
         return json.loads(r[0]) if r else default
+
+    async def purchase_receipts(self, scope):
+        cur = await self.db.execute(
+            'SELECT id,membership_id,membership_name,title,sha256,created,length(pdf) AS size '
+            'FROM purchase_receipts WHERE scope=? ORDER BY created DESC,id DESC', (scope,))
+        return [dict(row) for row in await cur.fetchall()]
+
+    async def purchase_receipt(self, scope, receipt_id):
+        cur = await self.db.execute('SELECT * FROM purchase_receipts WHERE scope=? AND id=?',
+                                    (scope, receipt_id))
+        row = await cur.fetchone()
+        return dict(row) if row else None
+
+    async def save_purchase_receipt(self, scope, member, title, digest, created, pdf):
+        await self.db.execute(
+            'INSERT OR IGNORE INTO purchase_receipts '
+            '(scope,membership_id,membership_name,title,sha256,created,pdf) VALUES (?,?,?,?,?,?,?)',
+            (scope, member['id'], member.get('plan') or 'כרטיסייה', title, digest, created, pdf))
+        await self.db.commit()
+        cur = await self.db.execute('SELECT id,membership_id FROM purchase_receipts WHERE scope=? AND sha256=?',
+                                    (scope, digest))
+        return dict(await cur.fetchone())
 
     async def claim_notice(self, key: str, receipt: dict) -> bool:
         """Atomically reserve an upstream event before attempting delivery."""

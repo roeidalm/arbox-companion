@@ -8,7 +8,7 @@ import {calendarLinks} from './session-calendar.js?v=1';
 import {filterPicker, workoutSummary} from './filter-picker.js?v=2';
 import './attendees.js?v=4';
 import './cancel-confirmation.js?v=1';
-import './native-features.js?v=8';
+import './native-features.js?v=9';
 
 const TABS = [
   ["overview", "◈", "סקירה"],
@@ -268,7 +268,7 @@ export class ArboxAppPanel extends HTMLElement {
     const attendeesCSS = node('link'); attendeesCSS.rel = 'stylesheet';
     attendeesCSS.href = new URL('./attendees.css?v=2', import.meta.url).href;
     const nativeCSS = node('link'); nativeCSS.rel = 'stylesheet';
-    nativeCSS.href = new URL('./native-features.css?v=3', import.meta.url).href;
+    nativeCSS.href = new URL('./native-features.css?v=4', import.meta.url).href;
     this._attendees?.destroy();
     this.shadowRoot.replaceChildren(css, membershipCSS, attendeesCSS, nativeCSS, this._shell);
     this._attendees = globalThis.Attendees.create({document, mount: this.shadowRoot,
@@ -1204,6 +1204,8 @@ export class ArboxAppPanel extends HTMLElement {
       return result.data;
     }
     if (options.method === 'POST') {
+      if (url.pathname === '/api/community/receipts')
+        return this.act('receipt_save', JSON.parse(options.body), this.context(), {close:false});
       if (url.pathname === '/api/community/shop/refresh')
         return this.act('shop_refresh', {}, this.context(), {close:false});
       if (url.pathname === '/api/community/shop/checkout/check')
@@ -1218,12 +1220,14 @@ export class ArboxAppPanel extends HTMLElement {
       return this.act('friend_action', {user_id: Number(friend[1]), ...JSON.parse(options.body)}, this.context(), {close: false});
     }
     const registration = url.pathname.match(/^\/api\/schedule\/(\d+)\/registration-options$/);
-    const community = url.pathname.match(/^\/api\/community\/(friends|notifications|shop)$/);
+    const community = url.pathname.match(/^\/api\/community\/(friends|notifications|shop|receipts)$/);
     const product = url.pathname.match(/^\/api\/community\/shop\/(\d+)$/);
-    if (!registration && !community && !product) throw Error('בקשה לא נתמכת');
-    const result = await this.read(registration ? 'registration_options' : product ? 'community_shop_detail' : 'community_' + community[1], {
+    const receipt = url.pathname.match(/^\/api\/community\/receipts\/(\d+)$/);
+    if (!registration && !community && !product && !receipt) throw Error('בקשה לא נתמכת');
+    const result = await this.read(registration ? 'registration_options' : product ? 'community_shop_detail' : receipt ? 'community_receipt_file' : 'community_' + community[1], {
       studio_id: studio, ...(registration ? {schedule_id: Number(registration[1])} : {}),
       ...(product ? {product_id: Number(product[1])} : {}),
+      ...(receipt ? {receipt_id: Number(receipt[1])} : {}),
       ...(url.searchParams.has('query') ? {query: url.searchParams.get('query')} : {}),
     });
     if (entry !== this._entry.entry_id || studio !== this.context().studio_id || result.context?.studio_id !== studio)

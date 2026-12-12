@@ -9,7 +9,7 @@
 # repo: the tag is republished whenever Alpine moves, and two builds of the
 # same git tag could otherwise ship different system libraries. Renovate keeps
 # the digest current (docker:pinDigests).
-FROM python:3.15-alpine@sha256:bbd1ee7fbacaa4773bb3043ab007801c98685f4b0098083e75e85b5a155e49cb AS test
+FROM python:3.15-alpine@sha256:f45f653bdb4fe612ace86462b88f185fbcd54d2a000bff80be87fc09e1605732 AS test
 
 # Tests have their own fully hashed dependency graph. This stage is disposable:
 # pytest, httpx2 and their transitive dependencies are never inherited by the
@@ -36,7 +36,7 @@ RUN python -m pytest
 
 # Start again from the pristine base, not from `test`: only runtime packages
 # cross this boundary into the image users pull.
-FROM python:3.15-alpine@sha256:bbd1ee7fbacaa4773bb3043ab007801c98685f4b0098083e75e85b5a155e49cb AS runtime
+FROM python:3.15-alpine@sha256:f45f653bdb4fe612ace86462b88f185fbcd54d2a000bff80be87fc09e1605732 AS runtime
 
 # The lock, not the six top-level pins: those left starlette, pydantic, yarl
 # and the rest floating, so two builds of the same git tag could ship

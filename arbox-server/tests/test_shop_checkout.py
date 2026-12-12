@@ -118,3 +118,15 @@ def test_refresh_failure_leaves_pending_intent_recoverable(client,booking,shop_f
     result=check(client,booking,data['token'])
     assert result.status_code==502 and 'אין צורך לשלם שוב' in result.json()['detail']
     assert client.portal.call(s.store.get_meta,native.checkout_key(s))['token']==data['token']
+
+
+def test_dismissing_only_clears_the_matching_comparison_and_never_cancels_a_card(client,booking,shop_flow):
+    s,product,old,refresh=shop_flow
+    data=prepare(client,booking)
+    path='/api/community/shop/checkout/dismiss'
+    assert client.post(path,headers=booking.headers,json={'token':'wrong'*8}).status_code==409
+    assert client.post(path,headers=booking.headers,json={'token':data['token']}).status_code==200
+    assert client.portal.call(s.store.get_meta,native.checkout_key(s)) is None
+    assert client.portal.call(s.store.get_meta,'memberships')==[old]
+    refresh.assert_awaited_once()
+    booking.write.assert_not_awaited()

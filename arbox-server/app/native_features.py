@@ -584,6 +584,16 @@ async def check_checkout(body: CheckoutCheckBody, request: Request, x_api_key: s
     return {'studio_id': s.syncer.box_id, **checkout_view(saved), 'memberships': members}
 
 
+@router.post('/community/shop/checkout/dismiss')
+async def dismiss_checkout(body: CheckoutCheckBody, request: Request, x_api_key: str | None = Header(None)):
+    s = state_for(request, x_api_key)
+    saved = await pending_checkout(s)
+    if not saved or not secrets.compare_digest(saved['token'], body.token):
+        raise HTTPException(409, 'בדיקת הכרטיסייה השתנתה או פגה. רעננו את החנות')
+    await s.store.set_meta(checkout_key(s), None)
+    return {'studio_id': s.syncer.box_id, 'ok': True}
+
+
 @router.get("/community/shop/{product_id}")
 async def shop_details(product_id: int, request: Request, x_api_key: str | None = Header(None)):
     s = state_for(request, x_api_key)

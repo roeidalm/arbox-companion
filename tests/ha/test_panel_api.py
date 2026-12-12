@@ -259,6 +259,7 @@ class PanelTests(unittest.IsolatedAsyncioTestCase):
             ('shop_refresh', {}, '/community/shop/refresh'),
             ('shop_checkout', {'product_id':42}, '/community/shop/42/checkout'),
             ('shop_checkout_check', {'token':'scoped'}, '/community/shop/checkout/check'),
+            ('shop_checkout_dismiss', {'token':'scoped'}, '/community/shop/checkout/dismiss'),
             ('planning_membership_options', {'schedule_id':123,'refresh':True}, '/planning/123/membership-options'),
             ('planning_membership_assign', {'schedule_id':123,'token':'scoped','confirm_category':True}, '/planning/123/membership'),
         ]

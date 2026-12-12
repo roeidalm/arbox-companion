@@ -1208,6 +1208,8 @@ export class ArboxAppPanel extends HTMLElement {
         return this.act('shop_refresh', {}, this.context(), {close:false});
       if (url.pathname === '/api/community/shop/checkout/check')
         return this.act('shop_checkout_check', JSON.parse(options.body), this.context(), {close:false});
+      if (url.pathname === '/api/community/shop/checkout/dismiss')
+        return this.act('shop_checkout_dismiss', JSON.parse(options.body), this.context(), {close:false});
       const checkout = url.pathname.match(/^\/api\/community\/shop\/(\d+)\/checkout$/);
       if (checkout)
         return this.act('shop_checkout', {product_id:Number(checkout[1])}, this.context(), {close:false});

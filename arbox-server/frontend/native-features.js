@@ -164,12 +164,26 @@
         const showCheckout = (data, checked = false) => {
           checkout.replaceChildren(); checkout.hidden = !data;
           if (!data) return;
+          const dismiss = element(document, 'button', data.state === 'found' ? 'סיום' : 'סגירת בדיקת הרכישה'); dismiss.type = 'button';
+          dismiss.onclick = async () => {
+            const version = sequence;
+            if (!current() || !canWrite() || dismiss.disabled) return;
+            dismiss.disabled = true;
+            try {
+              const result = await request('/api/community/shop/checkout/dismiss', studio,
+                {method:'POST',body:JSON.stringify({token:data.token})});
+              if (!current() || version !== sequence) return;
+              if (result.studio_id !== studio || result.ok !== true) throw Error('הבדיקה השתנתה. רעננו את החנות');
+              showCheckout(null); status.textContent = 'בדיקת הרכישה נסגרה. הכרטיסיות בחשבון נשארו ללא שינוי';
+            } catch (error) {if (current()) {status.textContent = error.message; dismiss.disabled = false;}}
+          };
           checkout.append(element(document, 'h3', data.state === 'found' ? 'הכרטיסייה נוספה לחשבון' : 'המשך רכישת הכרטיסייה'));
           checkout.append(element(document, 'strong', data.item.name),
             element(document, 'p', `${data.item.price ?? 'מחיר לא זמין'} ₪${data.item.recurring ? ' · חיוב מתחדש' : ''}. המחיר והתנאים הסופיים מוצגים באתר הסטודיו.`, 'hint'));
           if (data.state === 'found') {
             const found = element(document, 'div'); inventoryRows(document, found, data.matched); checkout.append(found);
             checkout.append(element(document, 'p', 'הרישום ב־Arbox אומת. קבלת התשלום נמסרת על ידי הסטודיו; הרשמה לשיעור מתבצעת בנפרד.', 'hint'));
+            if (canWrite()) checkout.append(dismiss);
             return;
           }
           checkout.append(element(document, 'p', `בחרו באתר הרשמי את ״${data.item.name}״ והתחברו עם אותו חשבון Arbox. פרטי האשראי מוזנים באתר התשלום. לאחר מכן חזרו לכאן לבדיקת הכרטיסייה.`, 'hint'));
@@ -191,6 +205,7 @@
           };
           if (canWrite()) checkout.append(check);
           checkout.append(outcome);
+          if (canWrite()) checkout.append(dismiss, element(document, 'p', 'סגירת הבדיקה כאן אינה מבטלת רכישה שבוצעה באתר הסטודיו.', 'hint'));
         };
         const render = () => {
           content.replaceChildren();

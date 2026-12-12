@@ -31,6 +31,7 @@ fixture.community_shop = fixture['community/shop'] = {studio_id:8,
  {id:45,kind:'session',name:'Jam Pass (x1)',price:45,sessions:1,limitations:[{header:'Available Classes',values:['Open Jam']}]}]};
 fixture.shop_checkout={studio_id:8,token:'synthetic-purchase-token-12345',item:fixture.community_shop.items[3],portal_url:fixture.community_shop.portal_url,state:'pending'};
 fixture.shop_checkout_check={...fixture.shop_checkout,state:'found',matched:[{id:99,plan:'Jam Pass (x1)',sessions_left:1,active:true,end:'2026-10-01'}],memberships:fixture.community_shop.memberships};
+fixture.shop_checkout_dismiss={studio_id:8,ok:true};
 fixture.community_shop_detail = fixture['community/shop/42'] = {studio_id:8,
  item:{id:42,name:'מנוי יחיד',limitations:[{header:'Frequency Limitations',values:['Up to 4 sessions per month']}]}};
 fixture.community_notifications = fixture['community/notifications'] = {studio_id:8,
@@ -43,7 +44,7 @@ const harness=`<!doctype html><meta charset="utf-8"><meta name="viewport" conten
 const mutations=[];
 const server=http.createServer((req,res)=>{
  const url=new URL(req.url,'http://local'),name=url.pathname;
- if(name.startsWith('/api/')){if(req.method!=='GET'){mutations.push({path:name,method:req.method});res.writeHead(200,{'Content-Type':'application/json'});const result=name.endsWith('/checkout/check')?fixture.shop_checkout_check:name.endsWith('/checkout')?fixture.shop_checkout:{ok:true};return res.end(JSON.stringify(result));}const key=name.slice(5);res.writeHead(200,{'Content-Type':'application/json'});return res.end(JSON.stringify(fixture[key]||{}));}
+ if(name.startsWith('/api/')){if(req.method!=='GET'){mutations.push({path:name,method:req.method});res.writeHead(200,{'Content-Type':'application/json'});const result=name.endsWith('/checkout/dismiss')?fixture.shop_checkout_dismiss:name.endsWith('/checkout/check')?fixture.shop_checkout_check:name.endsWith('/checkout')?fixture.shop_checkout:{ok:true};return res.end(JSON.stringify(result));}const key=name.slice(5);res.writeHead(200,{'Content-Type':'application/json'});return res.end(JSON.stringify(fixture[key]||{}));}
  if(name==='/ha-test'){res.setHeader('Content-Type','text/html');return res.end(harness);}
  const file=name.startsWith('/static/')?path.join(root,'arbox-server/frontend',name.slice(8)):name.startsWith('/arbox_frontend/')?path.join(root,'custom_components/arbox/frontend',name.slice(16)):path.join(root,'arbox-server/frontend/index.html');
  try{res.setHeader('Content-Type',file.endsWith('.js')?'text/javascript':file.endsWith('.css')?'text/css':'text/html');res.end(fs.readFileSync(file));}catch(e){res.writeHead(404);res.end('missing');}
@@ -145,6 +146,9 @@ const server=http.createServer((req,res)=>{
     await shop.getByText('הכרטיסייה נוספה לחשבון',{exact:true}).waitFor();
     assert.ok(await shop.evaluate(el=>el.scrollWidth-el.clientWidth)<3);
     await page.screenshot({path:path.join(out,`${mode}-shop-confirmed-${width}.png`)});
+    await shop.getByRole('button',{name:'סיום',exact:true}).click();
+    await shop.getByText('בדיקת הרכישה נסגרה. הכרטיסיות בחשבון נשארו ללא שינוי',{exact:true}).waitFor();
+    assert.equal(await shop.getByText('הכרטיסייה נוספה לחשבון',{exact:true}).count(),0);
     await shop.getByRole('button',{name:'סגירה',exact:true}).click();
     await page.getByRole('button',{name:'מרכז התראות',exact:true}).click();
     const inbox=page.getByRole('dialog',{name:'מרכז ההתראות של Arbox',exact:true});
@@ -233,6 +237,7 @@ const server=http.createServer((req,res)=>{
  assert.deepEqual(mutations,Array.from({length:2},()=>[
    {method:'POST',path:'/api/community/shop/45/checkout'},
    {method:'POST',path:'/api/community/shop/checkout/check'},
+   {method:'POST',path:'/api/community/shop/checkout/dismiss'},
  ]).flat());
  console.log('PASS: web + HA component at 1440/390/320px, dark/light; quota tracks, Studio editing, free-class chooser and receipt label, studio catalog/details, inbox read state and scoped membership action; no real API calls.');
  await browser.close();server.close();

@@ -14,3 +14,17 @@
 .native-shop-group h3 { font-size:1.1rem; margin-bottom:0; }
 .native-shop-group summary { cursor:pointer; font-weight:600; padding-block:.75rem; }
 .native-shop-group ul { padding-inline-start:1.25rem; }
+.native-pass-shop { width:min(94vw,44rem); }
+.native-pass-shop h3 { font-size:1.05rem; margin-block:1.1rem .5rem; }
+.native-shop-controls { display:flex; gap:.6rem; margin-block:1.25rem .5rem; flex-wrap:wrap; }
+.native-shop-controls input { flex:1 1 13rem; min-width:0; width:auto; }
+.native-shop-controls select { flex:0 1 10rem; width:auto; max-width:100%; }
+.native-owned-pass { border-inline-start:3px solid var(--accent,#2563eb); padding:.35rem .85rem; margin-block:.7rem; overflow-wrap:anywhere; }
+.native-owned-pass p { margin-block:.35rem; }
+.native-pass-balance { font-weight:600; font-size:1.05rem; }
+.native-pass-price { font-weight:600; }
+.native-checkout { border:1px solid var(--accent,#2563eb); border-radius:10px; padding:0 1rem 1rem; margin-block:1rem; overflow-wrap:anywhere; }
+.native-checkout[hidden] { display:none; }
+.native-checkout .native-shop-link { padding-block:.5rem; }
+.native-pass-shop button,.native-pass-shop a { white-space:normal; overflow-wrap:anywhere; }
+@media (max-width:400px) { .native-pass-shop { padding:.9rem; } .native-shop-controls select { flex:1 1 100%; } }

@@ -256,6 +256,10 @@ class PanelTests(unittest.IsolatedAsyncioTestCase):
     async def test_membership_repair_and_refresh_require_action_access(self):
         actions = [
             ('membership_refresh', {}, '/memberships/refresh'),
+            ('shop_refresh', {}, '/community/shop/refresh'),
+            ('shop_checkout', {'product_id':42}, '/community/shop/42/checkout'),
+            ('shop_checkout_check', {'token':'scoped'}, '/community/shop/checkout/check'),
+            ('shop_checkout_dismiss', {'token':'scoped'}, '/community/shop/checkout/dismiss'),
             ('planning_membership_options', {'schedule_id':123,'refresh':True}, '/planning/123/membership-options'),
             ('planning_membership_assign', {'schedule_id':123,'token':'scoped','confirm_category':True}, '/planning/123/membership'),
         ]
@@ -271,6 +275,7 @@ class PanelTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(args, ('POST','http://internal-arbox:8000/api'+path))
             self.assertEqual(kw['headers']['X-Arbox-Studio-Id'], '8')
             self.assertNotIn('schedule_id', kw['json'])
+            self.assertNotIn('product_id', kw['json'])
 
     async def test_read_cannot_trigger_refresh_and_readonly_cannot_mutate(self):
         self.entry.options[api.VIEW_USERS] = ["user"]

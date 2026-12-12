@@ -38,6 +38,10 @@ READS = {
 ACTIONS = {
     "google_calendar_sync": ("POST", "/calendar/google/sync", None, set()),
     "membership_refresh": ("POST", "/memberships/refresh", None, set()),
+    "shop_refresh": ("POST", "/community/shop/refresh", None, set()),
+    "shop_checkout": ("POST", "/community/shop/{id}/checkout", "product_id", set()),
+    "shop_checkout_check": ("POST", "/community/shop/checkout/check", None, {"token"}),
+    "shop_checkout_dismiss": ("POST", "/community/shop/checkout/dismiss", None, {"token"}),
     "planning_membership_options": ("POST", "/planning/{id}/membership-options", "schedule_id", {"refresh"}),
     "planning_membership_assign": ("POST", "/planning/{id}/membership", "schedule_id", {"token", "confirm_category"}),
     "planning_confirm_change": ("POST", "/planning/{id}/confirm-change", "schedule_id", {"expected_token"}),

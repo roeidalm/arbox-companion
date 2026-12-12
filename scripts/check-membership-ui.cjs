@@ -22,11 +22,16 @@ const facets={coaches:['נועה ברומפמן','רוני גוזלי','ליאו
 const fixture={health:{configured:true,authenticated:true,timezone:'Asia/Jerusalem',version:'dev',last_sync:new Date().toISOString()},studios:{selected_studio_id:8,studios:[{id:8,name:'סטודיו בדיקה',selected:true}]},summary:{memberships:members,quota,next_class:rows[0]},quota,me:{sessions:mine,memberships:members,membership:members[0]},schedule:{sessions:rows,last_sync:new Date().toISOString()},facets,watchlist:{watchlist:[{schedule_id:rows[14].schedule_id,membership_user_id:2},{schedule_id:rows[18].schedule_id,membership_user_id:1}]},'membership-policies':{memberships:members,categories:facets.categories},settings:{available_memberships:members,telegram:{},ha:{},journal:{},notify:{},timezone:'Asia/Jerusalem'},profile:{profile:{full_name:'בדיקת ממשק',studio:{name:'סטודיו בדיקה'}},memberships:members,membership:members[0],quota},messages:{messages:[],items:[]},history:{sessions:[],stats:{}},journal:{entries:[],catalogue:[],settings:{}},rules:{rules:[]},vacations:{active:[],history:[]}};
 fixture.settings.discord = {enabled:false, kinds:[], routes:{}};
 fixture.community_shop = fixture['community/shop'] = {studio_id:8,
+ memberships:[{id:2,plan:'Jam Pass (x5)',sessions_left:3,active:true,start:'2026-09-01',end:'2026-12-31'}],
  portal_url:'https://synthetic.web.arboxapp.com/membership?location=20',
  product_portal_url:'https://synthetic.web.arboxapp.com/shop?location=20',
  items:[{id:42,kind:'plan',name:'מנוי יחיד',price:100,recurring:true},
  {id:43,kind:'plan',name:'מנוי זוגי',price:180,recurring:true},
- {id:44,kind:'trial',name:'שיעור ניסיון לזוג',price:0,requires_class_selection:true}]};
+ {id:44,kind:'trial',name:'שיעור ניסיון לזוג',price:0,requires_class_selection:true},
+ {id:45,kind:'session',name:'Jam Pass (x1)',price:45,sessions:1,limitations:[{header:'Available Classes',values:['Open Jam']}]}]};
+fixture.shop_checkout={studio_id:8,token:'synthetic-purchase-token-12345',item:fixture.community_shop.items[3],portal_url:fixture.community_shop.portal_url,state:'pending'};
+fixture.shop_checkout_check={...fixture.shop_checkout,state:'found',matched:[{id:99,plan:'Jam Pass (x1)',sessions_left:1,active:true,end:'2026-10-01'}],memberships:fixture.community_shop.memberships};
+fixture.shop_checkout_dismiss={studio_id:8,ok:true};
 fixture.community_shop_detail = fixture['community/shop/42'] = {studio_id:8,
  item:{id:42,name:'מנוי יחיד',limitations:[{header:'Frequency Limitations',values:['Up to 4 sessions per month']}]}};
 fixture.community_notifications = fixture['community/notifications'] = {studio_id:8,
@@ -35,11 +40,11 @@ fixture.community_notifications = fixture['community/notifications'] = {studio_i
 fixture.community_standby_policy = fixture['standby-policy'] = {studio_id:8, policy:{mode:'notify',min_hours_before:4}};
 fixture.class_standby_policy = fixture[`schedule/${rows[7].schedule_id}/standby-policy`] = {studio_id:8, schedule_id:rows[7].schedule_id, session:rows[7], occurrence_token:'synthetic-details', preview:{server_now:'2026-09-13T04:00:00Z',start_at:'2026-09-14T07:00:00Z',timezone:'Asia/Jerusalem'}, source:'studio', policy:null, studio_policy:{mode:'notify',min_hours_before:4}, effective_policy:{mode:'notify',min_hours_before:4}};
 fixture.diagnostics={studio_id:8,server_now:'2026-09-13T04:00:00Z',timezone:'Asia/Jerusalem',poll:{status:'ok',finished_at:'2026-09-13T03:59:30Z',last_success_at:'2026-09-13T03:59:30Z',watching:1},channels:['discord'],waiting:[{schedule_id:rows[7].schedule_id,category_name:rows[7].category_name,date:rows[7].date,start_time:rows[7].start_time,position:3,policy:{mode:'notify',min_hours_before:4},preview:{server_now:'2026-09-13T04:00:00Z',start_at:'2026-09-14T07:00:00Z'}}],notices:[{event_kind:'reminder',event_id:'synthetic-42',at:'2026-09-13T03:58:00Z',state:'submitted',duplicates:1,discord:[{state:'sent',has_provider_receipt:true}]}]};
-const harness=`<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>body{margin:0}arbox-app-panel{display:block}</style><script type="module">import '/arbox_frontend/app-panel.js';const fixture=${JSON.stringify(fixture)},context=${JSON.stringify(context)};window.writes=[];window.fixture=fixture;const p=document.createElement('arbox-app-panel');window.panel=p;p.panel={config:{}};p.hass={connected:true,themes:{darkMode:true},callWS:async msg=>{if(msg.type==='arbox/panel/entries')return {entries:[{entry_id:'demo',title:'סטודיו בדיקה',can_write:true}]};if(msg.type==='arbox/panel/action'){window.writes.push(msg);if(msg.action==='planning_membership_options')return {data:{category_name:'Movement',memberships:fixture.summary.memberships,options:fixture.summary.memberships.map((m,i)=>({id:m.id,name:m.plan,available:true,selected:i===0,token:'choice-'+m.id}))}};return {data:{ok:true}};}const key=msg.resource==='membership_policies'?'membership-policies':msg.resource;return {data:fixture[key]||{},context,can_write:true};}};document.body.append(p);p._date='2026-09-13';</script>`;
+const harness=`<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>body{margin:0}arbox-app-panel{display:block}</style><script type="module">import '/arbox_frontend/app-panel.js';const fixture=${JSON.stringify(fixture)},context=${JSON.stringify(context)};window.writes=[];window.fixture=fixture;const p=document.createElement('arbox-app-panel');window.panel=p;p.panel={config:{}};p.hass={connected:true,themes:{darkMode:true},callWS:async msg=>{if(msg.type==='arbox/panel/entries')return {entries:[{entry_id:'demo',title:'סטודיו בדיקה',can_write:true}]};if(msg.type==='arbox/panel/action'){window.writes.push(msg);if(fixture[msg.action] && msg.action.startsWith('shop_'))return {data:fixture[msg.action]};if(msg.action==='planning_membership_options')return {data:{category_name:'Movement',memberships:fixture.summary.memberships,options:fixture.summary.memberships.map((m,i)=>({id:m.id,name:m.plan,available:true,selected:i===0,token:'choice-'+m.id}))}};return {data:{ok:true}};}const key=msg.resource==='membership_policies'?'membership-policies':msg.resource;return {data:fixture[key]||{},context,can_write:true};}};document.body.append(p);p._date='2026-09-13';</script>`;
 const mutations=[];
 const server=http.createServer((req,res)=>{
  const url=new URL(req.url,'http://local'),name=url.pathname;
- if(name.startsWith('/api/')){if(req.method!=='GET'){mutations.push({path:name,method:req.method});res.writeHead(200,{'Content-Type':'application/json'});return res.end('{"ok":true}');}const key=name.slice(5);res.writeHead(200,{'Content-Type':'application/json'});return res.end(JSON.stringify(fixture[key]||{}));}
+ if(name.startsWith('/api/')){if(req.method!=='GET'){mutations.push({path:name,method:req.method});res.writeHead(200,{'Content-Type':'application/json'});const result=name.endsWith('/checkout/dismiss')?fixture.shop_checkout_dismiss:name.endsWith('/checkout/check')?fixture.shop_checkout_check:name.endsWith('/checkout')?fixture.shop_checkout:{ok:true};return res.end(JSON.stringify(result));}const key=name.slice(5);res.writeHead(200,{'Content-Type':'application/json'});return res.end(JSON.stringify(fixture[key]||{}));}
  if(name==='/ha-test'){res.setHeader('Content-Type','text/html');return res.end(harness);}
  const file=name.startsWith('/static/')?path.join(root,'arbox-server/frontend',name.slice(8)):name.startsWith('/arbox_frontend/')?path.join(root,'custom_components/arbox/frontend',name.slice(16)):path.join(root,'arbox-server/frontend/index.html');
  try{res.setHeader('Content-Type',file.endsWith('.js')?'text/javascript':file.endsWith('.css')?'text/css':'text/html');res.end(fs.readFileSync(file));}catch(e){res.writeHead(404);res.end('missing');}
@@ -62,6 +67,9 @@ const server=http.createServer((req,res)=>{
    assert.ok(bars.every(b=>Math.abs(b.width-b.parts)<2),'quota bar must fill entire track');
    const overflow=await page.evaluate(()=>{const p=document.querySelector('arbox-app-panel');const el=p?.shadowRoot.querySelector('.app')||document.documentElement;return el.scrollWidth-el.clientWidth;});if(overflow>=3) console.log('OVERFLOW',mode,width,await page.evaluate(()=>[...document.querySelectorAll('*')].filter(n=>n.getBoundingClientRect().right>innerWidth+1||n.getBoundingClientRect().left< -1).map(n=>({tag:n.tagName,cls:n.className,width:n.getBoundingClientRect().width,text:n.innerText?.slice(0,70)})).slice(0,15)));assert.ok(overflow<3,`${mode} ${width} overflows by ${overflow}`);
    await page.screenshot({path:path.join(out,`${mode}-mine-${width}.png`)});
+   await page.getByRole('button',{name:'כרטיסיות וחנות',exact:true}).click();
+   await page.getByRole('dialog',{name:'החנות של הסטודיו',exact:true}).getByRole('searchbox',{name:'חיפוש כרטיסייה או שיעור'}).waitFor();
+   await page.getByRole('dialog',{name:'החנות של הסטודיו',exact:true}).getByRole('button',{name:'סגירה',exact:true}).click();
    if(width===390){
      await page.evaluate(mode=>{if(mode==='ha')panel.hass={...panel._hass,themes:{darkMode:false}};else document.documentElement.dataset.theme='light';},mode);
      await page.screenshot({path:path.join(out,`${mode}-mine-light.png`)});
@@ -123,10 +131,24 @@ const server=http.createServer((req,res)=>{
     await shop.getByText('מנוי זוגי',{exact:true}).waitFor();
     assert.equal(await shop.getByRole('link').count(),2);
     assert.equal(await shop.locator('details[open]').count(),0);
-    await shop.getByRole('button',{name:'פרטים מלאים מהסטודיו',exact:true}).first().click();
+    await shop.getByRole('article').filter({hasText:'מנוי יחיד'}).getByRole('button',{name:'פרטים מלאים מהסטודיו',exact:true}).click();
     await shop.getByText('Up to 4 sessions per month',{exact:true}).waitFor();
     assert.ok(await shop.evaluate(el=>el.scrollWidth-el.clientWidth)<3);
+    await shop.getByText('3 כניסות נותרו לפי Arbox',{exact:true}).waitFor();
+    await shop.getByRole('searchbox',{name:'חיפוש כרטיסייה או שיעור'}).fill('Open Jam');
+    assert.equal(await shop.getByRole('button',{name:'רכישת כרטיסייה',exact:true}).count(),1);
     await page.screenshot({path:path.join(out,`${mode}-shop-${width}.png`)});
+    await shop.getByRole('button',{name:'רכישת כרטיסייה',exact:true}).click();
+    await shop.getByRole('link',{name:'לבחירה ולתשלום באתר הסטודיו',exact:true}).waitFor();
+    assert.equal(await shop.getByText('הכרטיסייה נוספה לחשבון',{exact:true}).count(),0);
+    if(mode==='ha') {await page.evaluate(()=>{fixture.summary.quota.shopPoll=1;return panel.load();});assert.equal(await shop.isVisible(),true);}
+    await shop.getByRole('button',{name:'סיימתי לשלם — בדיקת הכרטיסייה',exact:true}).click();
+    await shop.getByText('הכרטיסייה נוספה לחשבון',{exact:true}).waitFor();
+    assert.ok(await shop.evaluate(el=>el.scrollWidth-el.clientWidth)<3);
+    await page.screenshot({path:path.join(out,`${mode}-shop-confirmed-${width}.png`)});
+    await shop.getByRole('button',{name:'סיום',exact:true}).click();
+    await shop.getByText('בדיקת הרכישה נסגרה. הכרטיסיות בחשבון נשארו ללא שינוי',{exact:true}).waitFor();
+    assert.equal(await shop.getByText('הכרטיסייה נוספה לחשבון',{exact:true}).count(),0);
     await shop.getByRole('button',{name:'סגירה',exact:true}).click();
     await page.getByRole('button',{name:'מרכז התראות',exact:true}).click();
     const inbox=page.getByRole('dialog',{name:'מרכז ההתראות של Arbox',exact:true});
@@ -155,8 +177,8 @@ const server=http.createServer((req,res)=>{
    await choice.getByRole('radio',{name:/כרטיסיית מובמנט/}).check();
    await choice.getByRole('button',{name:'שמירת המנוי לאימון',exact:true}).click();
    const actualWrites=await page.evaluate(()=>writes);
-   assert.deepEqual(actualWrites.map(w=>[w.action,w.studio_id]),[['planning_membership_options',8],['planning_membership_assign',8]]);
-   assert.equal(actualWrites[1].data.token,'choice-2');
+   assert.deepEqual(actualWrites.filter(w=>!w.action.startsWith('shop_')).map(w=>[w.action,w.studio_id]),[['planning_membership_options',8],['planning_membership_assign',8]]);
+   assert.equal(actualWrites.find(w=>w.action==='planning_membership_assign').data.token,'choice-2');
    await page.goto(origin+'/ha-test#schedule');await page.getByRole('button',{name:'שבוע',exact:true}).click();
    await page.waitForFunction(()=>panel._view==='week');await page.locator('.pc-week').waitFor();assert.equal(await page.locator('.pc-week .session-card').count(),42);
    assert.equal(await page.locator('.pc-week .pc-automatic').count()>0,true);
@@ -211,7 +233,12 @@ const server=http.createServer((req,res)=>{
   await page.getByRole('button',{name:'שבוע',exact:true}).click();
   await page.setViewportSize({width:1440,height:900});await page.screenshot({path:path.join(out,`${mode}-schedule-wide.png`)});
  }
- assert.deepEqual(errors,[]);assert.deepEqual(mutations,[]);
+ assert.deepEqual(errors,[]);
+ assert.deepEqual(mutations,Array.from({length:2},()=>[
+   {method:'POST',path:'/api/community/shop/45/checkout'},
+   {method:'POST',path:'/api/community/shop/checkout/check'},
+   {method:'POST',path:'/api/community/shop/checkout/dismiss'},
+ ]).flat());
  console.log('PASS: web + HA component at 1440/390/320px, dark/light; quota tracks, Studio editing, free-class chooser and receipt label, studio catalog/details, inbox read state and scoped membership action; no real API calls.');
  await browser.close();server.close();
 })().catch(e=>{console.error(e);process.exit(1)});

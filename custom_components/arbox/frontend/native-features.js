@@ -156,6 +156,90 @@
         const links = element(document, 'div', undefined, 'dialog-actions');
         const refresh = element(document, 'button', 'רענון כרטיסיות והחנות'); refresh.type = 'button';
         let sequence = 0, catalog = [], preparing = false;
+        const receipts = element(document, 'section'), receiptList = element(document, 'div');
+        receipts.setAttribute('aria-label', 'חשבוניות וקבלות');
+        const receiptStatus = element(document, 'p', '', 'hint'); receiptStatus.setAttribute('role', 'status');
+        const receiptRefresh = element(document, 'button', 'רענון חשבוניות שמורות'); receiptRefresh.type = 'button';
+        const attachment = element(document, 'form'), memberChoice = element(document, 'select');
+        memberChoice.setAttribute('aria-label', 'הכרטיסייה שאליה לצרף את החשבונית');
+        const receiptTitle = element(document, 'input'); receiptTitle.type = 'text'; receiptTitle.maxLength = 100;
+        receiptTitle.placeholder = 'למשל חשבונית 13586'; receiptTitle.setAttribute('aria-label', 'שם או מספר החשבונית');
+        const receiptPDF = element(document, 'input'); receiptPDF.type = 'file'; receiptPDF.accept = 'application/pdf,.pdf';
+        receiptPDF.setAttribute('aria-label', 'קובץ החשבונית מהסטודיו');
+        const receiptSave = element(document, 'button', 'שמירת חשבונית'); receiptSave.type = 'submit';
+        attachment.append(element(document, 'p', 'צרפו את קובץ ה־PDF שהורדתם מהסטודיו (עד 512 KB). בחרו את הכרטיסייה המתאימה ותנו למסמך שם או מספר.', 'hint'),
+          memberChoice, receiptTitle, receiptPDF, receiptSave);
+        receipts.append(element(document, 'h3', 'חשבוניות וקבלות'), receiptList, receiptRefresh, receiptStatus);
+        if (canWrite()) receipts.append(attachment);
+        let receiptMembers = [], receiptRows = [];
+        const showReceipts = (rows, members = receiptMembers) => {
+          receiptRows = rows || []; const selectedMember = memberChoice.value;
+          receiptMembers = members || []; receiptList.replaceChildren(); memberChoice.replaceChildren();
+          for (const member of receiptMembers) {
+            const option = element(document, 'option', `${member.plan || 'כרטיסייה'} · ${member.id}`);
+            option.value = String(member.id); memberChoice.append(option);
+          }
+          memberChoice.value = receiptMembers.some(m => String(m.id) === selectedMember)
+            ? selectedMember : String(receiptMembers[0]?.id || '');
+          receiptSave.disabled = !receiptMembers.length;
+          for (const row of rows || []) {
+            const article = element(document, 'article', undefined, 'native-item');
+            article.append(element(document, 'strong', row.title), element(document, 'p',
+              `${row.membership_name} · נשמרה ב־${new Date(row.created * 1000).toLocaleDateString('he-IL')}`, 'hint'));
+            const download = element(document, 'button', 'הורדת חשבונית'); download.type = 'button';
+            download.onclick = async () => {
+              if (!current() || download.disabled) return;
+              download.disabled = true;
+              try {
+                const result = await request(`/api/community/receipts/${row.id}`, studio);
+                if (!current()) return;
+                if (result.studio_id !== studio || result.receipt_id !== row.id) throw Error('החיבור השתנה. פתחו את החשבוניות מחדש');
+                const bytes = Uint8Array.from(atob(result.content_base64), c => c.charCodeAt(0));
+                const url = URL.createObjectURL(new Blob([bytes], {type:'application/pdf'}));
+                const a = element(document, 'a'); a.href = url; a.download = result.filename;
+                target.append(a); a.click(); a.remove();
+                setTimeout(() => URL.revokeObjectURL(url), 30000);
+                receiptStatus.textContent = 'החשבונית נשלחה להורדה';
+              } catch (error) {if (current()) receiptStatus.textContent = error.message;}
+              finally {if (current()) download.disabled = false;}
+            };
+            article.append(download); receiptList.append(article);
+          }
+          if (!rows?.length) receiptList.append(element(document, 'p', 'עדיין לא נשמרו כאן חשבוניות מהסטודיו הזה.', 'hint'));
+        };
+        receiptRefresh.onclick = async () => {
+          if (!current() || receiptRefresh.disabled) return;
+          receiptRefresh.disabled = true;
+          try {
+            const result = await request('/api/community/receipts', studio);
+            if (!current()) return;
+            if (result.studio_id !== studio) throw Error('הסטודיו השתנה. פתחו את החשבוניות מחדש');
+            showReceipts(result.receipts, result.memberships); receiptStatus.textContent = 'החשבוניות השמורות נטענו';
+          } catch (error) {if (current()) receiptStatus.textContent = error.message;}
+          finally {if (current()) receiptRefresh.disabled = false;}
+        };
+        attachment.onsubmit = async event => {
+          event.preventDefault();
+          if (!current() || !canWrite() || receiptSave.disabled) return;
+          const file = receiptPDF.files?.[0], title = receiptTitle.value?.trim(), membershipId = Number(memberChoice.value);
+          if (!receiptMembers.some(m => m.id === membershipId) || !file || !title || !file.size || file.size > 512 * 1024) {
+            receiptStatus.textContent = 'בחרו כרטיסייה, שם לחשבונית וקובץ PDF בגודל עד 512 KB'; return;
+          }
+          receiptSave.disabled = true; receiptStatus.textContent = 'שומר את המסמך המקורי…';
+          try {
+            const bytes = new Uint8Array(await file.arrayBuffer()); let binary = '';
+            for (let offset = 0; offset < bytes.length; offset += 4096)
+              binary += String.fromCharCode(...bytes.subarray(offset, offset + 4096));
+            if (!current() || !canWrite()) return;
+            const result = await request('/api/community/receipts', studio, {method:'POST',body:JSON.stringify({
+              membership_id:membershipId, title, content_base64:btoa(binary)})});
+            if (!current()) return;
+            if (result.studio_id !== studio) throw Error('הסטודיו השתנה. פתחו את החשבוניות מחדש');
+            showReceipts(result.receipts); receiptPDF.value = ''; receiptTitle.value = '';
+            receiptStatus.textContent = 'החשבונית נשמרה לצד הכרטיסייה. אפשר להוריד אותה גם בהמשך';
+          } catch (error) {if (current()) receiptStatus.textContent = error.message;}
+          finally {if (current()) receiptSave.disabled = !receiptMembers.length;}
+        };
         const link = (href, title, host) => {
           const safe = portalURL(href); if (!safe) return;
           const a = element(document, 'a', title, 'native-shop-link');
@@ -182,7 +266,7 @@
             element(document, 'p', `${data.item.price ?? 'מחיר לא זמין'} ₪${data.item.recurring ? ' · חיוב מתחדש' : ''}. המחיר והתנאים הסופיים מוצגים באתר הסטודיו.`, 'hint'));
           if (data.state === 'found') {
             const found = element(document, 'div'); inventoryRows(document, found, data.matched); checkout.append(found);
-            checkout.append(element(document, 'p', 'הרישום ב־Arbox אומת. קבלת התשלום נמסרת על ידי הסטודיו; הרשמה לשיעור מתבצעת בנפרד.', 'hint'));
+            checkout.append(element(document, 'p', 'הרישום ב־Arbox אומת. אפשר לצרף למטה את החשבונית שמתקבלת מהסטודיו. הרשמה לשיעור מתבצעת בנפרד.', 'hint'));
             if (canWrite()) checkout.append(dismiss);
             return;
           }
@@ -200,7 +284,7 @@
                 {method:'POST', body:JSON.stringify({token:data.token})});
               if (!current() || version !== sequence) return;
               if (result.studio_id !== studio || result.token !== data.token) throw Error('הבדיקה השתנתה. רעננו את החנות');
-              inventoryRows(document, inventory, result.memberships); showCheckout(result, true);
+              inventoryRows(document, inventory, result.memberships); showReceipts(receiptRows, result.memberships); showCheckout(result, true);
             } catch (error) {if (current()) {outcome.textContent = error.message; check.disabled = false;}}
           };
           if (canWrite()) checkout.append(check);
@@ -266,6 +350,7 @@
             if (!current() || version !== sequence) return;
             if (response.studio_id !== studio) throw Error('הסטודיו השתנה. פתחו את החנות מחדש');
             catalog = response.items || []; inventoryRows(document, inventory, response.memberships);
+            showReceipts(response.receipts, response.memberships);
             showCheckout(response.pending_checkout); links.replaceChildren();
             link(response.portal_url, 'בחירת מנוי באתר הרשמי', links);
             link(response.product_portal_url, 'מוצרים בחנות הרשמית', links);
@@ -275,7 +360,7 @@
         };
         search.oninput = render; filter.onchange = render; refresh.onclick = () => load(true);
         dialog.append(element(document, 'p', 'בחרו כרטיסייה, השלימו תשלום באתר הרשמי של הסטודיו וחזרו לכאן כדי לבדוק שהיא נוספה לחשבון.', 'hint'),
-          owned, refresh, status, checkout, controls, content, links);
+          owned, refresh, status, checkout, receipts, controls, content, links);
         dialog.addEventListener('close', () => {sequence++; dialog.remove(); if (currentDialog === dialog) currentDialog = null;}, {once:true});
         target.append(dialog); dialog.showModal(); await load(); return;
       }

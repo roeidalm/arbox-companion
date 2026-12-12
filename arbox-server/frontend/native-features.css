@@ -27,4 +27,6 @@
 .native-checkout[hidden] { display:none; }
 .native-checkout .native-shop-link { padding-block:.5rem; }
 .native-pass-shop button,.native-pass-shop a { white-space:normal; overflow-wrap:anywhere; }
+.native-pass-shop form { display:grid; gap:.65rem; margin-block:1rem; }
+.native-pass-shop form input,.native-pass-shop form select { box-sizing:border-box; width:100%; max-width:100%; min-width:0; }
 @media (max-width:400px) { .native-pass-shop { padding:.9rem; } .native-shop-controls select { flex:1 1 100%; } }

@@ -22,6 +22,8 @@ class PanelTests(unittest.IsolatedAsyncioTestCase):
                 ('community_friends', '/community/friends', {'query': 'Test'}),
                 ('community_shop', '/community/shop', {}),
                 ('community_shop_detail', '/community/shop/42', {'product_id': 42}),
+                ('community_receipts', '/community/receipts', {}),
+                ('community_receipt_file', '/community/receipts/7', {'receipt_id': 7}),
                 ('community_notifications', '/community/notifications', {}),
                 ('community_standby_policy', '/standby-policy', {}),
                 ('diagnostics', '/diagnostics', {}),
@@ -33,6 +35,7 @@ class PanelTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(calls[-1][2], (8,))
             calls.clear()
             for action, data in [('single_class', {'schedule_id': 123, 'token': 'opaque'}),
+                                 ('receipt_save', {'membership_id': 42, 'title': 'Invoice', 'content_base64': 'encoded'}),
                                  ('friend_action', {'user_id': 42, 'action': 'addFriend'})]:
                 await api.ws_action.__wrapped__(self.hass, self.conn, {
                     'id': 2, 'entry_id': 'one', 'action': action, 'studio_id': 8, 'data': data})
@@ -42,6 +45,24 @@ class PanelTests(unittest.IsolatedAsyncioTestCase):
                 'id': 3, 'entry_id': 'one', 'action': 'single_class', 'studio_id': 8,
                 'data': {'schedule_id': 123, 'token': 'opaque'}})
             self.assertEqual(calls[-1], ('POST', '/schedule/123/single-class', (8,), {'data': {'token': 'opaque'}}))
+            await api.ws_action.__wrapped__(self.hass, self.conn, {
+                'id': 4, 'entry_id': 'one', 'action': 'receipt_save', 'studio_id': 8,
+                'data': {'membership_id': 42, 'title': 'Invoice', 'content_base64': 'encoded'}})
+            self.assertEqual(calls[-1], ('POST', '/community/receipts', (8,),
+                {'data': {'membership_id': 42, 'title': 'Invoice', 'content_base64': 'encoded'}}))
+
+    async def test_receipt_download_rejects_paths_and_requires_view_access(self):
+        for params in ({'studio_id':8}, {'studio_id':8,'receipt_id':True},
+                       {'studio_id':8,'receipt_id':'../other'}, {'studio_id':8,'receipt_id':-1}):
+            self.entry.options[api.VIEW_USERS] = ['user']
+            await api.ws_read.__wrapped__(self.hass,self.conn,{'id':1,'entry_id':'one',
+                'resource':'community_receipt_file','params':params})
+            self.assertEqual(self.conn.send_error.call_args.args[1], 'invalid_input')
+        self.server._session.request.assert_not_called()
+        self.entry.options.clear()
+        await api.ws_read.__wrapped__(self.hass,self.conn,{'id':2,'entry_id':'one',
+            'resource':'community_receipt_file','params':{'studio_id':8,'receipt_id':7}})
+        self.assertEqual(self.conn.send_error.call_args.args[1], 'forbidden')
 
     async def test_free_strategy_crosses_only_fixed_write_routes_and_diagnostics_rejects_stale_studio(self):
         calls = []

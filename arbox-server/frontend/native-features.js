@@ -9,6 +9,42 @@
     if (className) node.className = className;
     return node;
   };
+  function portalURL(href) {
+    try {
+      const url = new URL(href);
+      if (url.protocol === 'https:' && /^[a-z0-9-]+\.web\.arboxapp\.com$/.test(url.hostname)
+          && !url.username && !url.password && ['/membership', '/shop'].includes(url.pathname)) return url.href;
+    } catch (_) {}
+    return null;
+  }
+  function productTerms(document, target, row, full = false) {
+    target.replaceChildren(element(document, 'p', row.description || '', 'hint'));
+    for (const section of row.limitations || []) {
+      target.append(element(document, 'strong', section.header));
+      const list = element(document, 'ul');
+      for (const value of section.values || []) list.append(element(document, 'li', value));
+      target.append(list);
+    }
+    if (full && !row.limitations?.length)
+      target.append(element(document, 'p', 'לא הוחזרו מגבלות מפורטות. בדקו התאמה ותנאים לפני התשלום באתר הסטודיו.', 'hint'));
+  }
+  function inventoryRows(document, target, members) {
+    target.replaceChildren();
+    for (const member of members || []) {
+      const item = element(document, 'article', undefined, 'native-owned-pass');
+      item.append(element(document, 'strong', member.plan || 'כרטיסייה'));
+      const left = member.sessions_left;
+      item.append(element(document, 'p', typeof left === 'number' && Number.isFinite(left)
+        ? `${left} כניסות נותרו לפי Arbox` : 'יתרת כניסות לא נמסרה מהסטודיו', 'native-pass-balance'));
+      const date = value => typeof value === 'string' && /^\d{4}-\d{2}-\d{2}/.test(value) ? value.slice(0,10).split('-').reverse().join('.') : null;
+      const start = date(member.start), end = date(member.end);
+      item.append(element(document, 'p', [member.active === false ? 'לא פעיל' : 'פעיל בחשבון',
+        member.recurring ? 'חיוב מתחדש' : null, start ? 'מתאריך ' + start : null,
+        end ? 'בתוקף עד ' + end : 'תאריך תוקף לא נמסר'].filter(Boolean).join(' · '), 'hint'));
+      target.append(item);
+    }
+    if (!members?.length) target.append(element(document, 'p', 'לא נמצאו כרטיסיות או מנויים בחשבון הזה. אפשר לבחור כרטיסייה לרכישה למטה.', 'hint'));
+  }
   function waitlistLabel(position) {
     return Number.isSafeInteger(position) && position > 0 ? `בהמתנה · מקום ${position}` : 'בהמתנה';
   }
@@ -102,6 +138,132 @@
       const content = element(document, 'div'), status = element(document, 'p', 'טוען…', 'hint'); status.setAttribute('role', 'status');
       dialog.append(heading, close);
       const current = () => currentDialog === dialog && dialog.open && getStudio() === studio;
+      if (kind === 'shop') {
+        dialog.className += ' native-pass-shop';
+        const owned = element(document, 'section'), inventory = element(document, 'div');
+        owned.setAttribute('aria-label', 'הכרטיסיות והמנויים שלי');
+        owned.append(element(document, 'h3', 'הכרטיסיות והמנויים שלי'), inventory);
+        const checkout = element(document, 'section', undefined, 'native-checkout');
+        checkout.setAttribute('aria-label', 'המשך רכישת כרטיסייה'); checkout.hidden = true;
+        const controls = element(document, 'div', undefined, 'native-shop-controls');
+        const search = element(document, 'input'); search.type = 'search'; search.placeholder = 'למשל Jam או שם השיעור';
+        search.setAttribute('aria-label', 'חיפוש כרטיסייה או שיעור');
+        const filter = element(document, 'select'); filter.setAttribute('aria-label', 'סוג מוצר בחנות');
+        for (const [value, label] of [['all','כל האפשרויות'],['session','כרטיסיות'],['plan','מנויים'],['item','מוצרים'],['class','אפשרויות לפי שיעור']]) {
+          const option = element(document, 'option', label); option.value = value; filter.append(option);
+        }
+        filter.value = 'all'; search.value = ''; controls.append(search, filter);
+        const links = element(document, 'div', undefined, 'dialog-actions');
+        const refresh = element(document, 'button', 'רענון כרטיסיות והחנות'); refresh.type = 'button';
+        let sequence = 0, catalog = [], preparing = false;
+        const link = (href, title, host) => {
+          const safe = portalURL(href); if (!safe) return;
+          const a = element(document, 'a', title, 'native-shop-link');
+          a.href = safe; a.target = '_blank'; a.rel = 'noopener noreferrer'; host.append(a);
+        };
+        const showCheckout = (data, checked = false) => {
+          checkout.replaceChildren(); checkout.hidden = !data;
+          if (!data) return;
+          checkout.append(element(document, 'h3', data.state === 'found' ? 'הכרטיסייה נוספה לחשבון' : 'המשך רכישת הכרטיסייה'));
+          checkout.append(element(document, 'strong', data.item.name),
+            element(document, 'p', `${data.item.price ?? 'מחיר לא זמין'} ₪${data.item.recurring ? ' · חיוב מתחדש' : ''}. המחיר והתנאים הסופיים מוצגים באתר הסטודיו.`, 'hint'));
+          if (data.state === 'found') {
+            const found = element(document, 'div'); inventoryRows(document, found, data.matched); checkout.append(found);
+            checkout.append(element(document, 'p', 'הרישום ב־Arbox אומת. קבלת התשלום נמסרת על ידי הסטודיו; הרשמה לשיעור מתבצעת בנפרד.', 'hint'));
+            return;
+          }
+          checkout.append(element(document, 'p', `בחרו באתר הרשמי את ״${data.item.name}״ והתחברו עם אותו חשבון Arbox. פרטי האשראי מוזנים באתר התשלום. לאחר מכן חזרו לכאן לבדיקת הכרטיסייה.`, 'hint'));
+          link(data.portal_url, 'לבחירה ולתשלום באתר הסטודיו', checkout);
+          const check = element(document, 'button', 'סיימתי לשלם — בדיקת הכרטיסייה', 'primary'); check.type = 'button';
+          const outcome = element(document, 'p', checked ? 'עדיין לא נמצאה כרטיסייה חדשה מהסוג שבחרתם. אם שילמתם, אין צורך לשלם שוב: בדקו שהשתמשתם באותו חשבון ונסו לבדוק שוב מאוחר יותר. אם הסטודיו חידש כרטיסייה קיימת, השוו את היתרה והתוקף ברשימה.' : 'פתיחת אתר התשלום אינה אישור רכישה. נבדוק שהכרטיסייה נוספה לחשבון.', 'hint');
+          outcome.setAttribute('role', 'status');
+          check.onclick = async () => {
+            const version = sequence;
+            if (!current() || !canWrite() || check.disabled) return;
+            check.disabled = true; outcome.textContent = 'בודק מול הסטודיו…';
+            try {
+              const result = await request('/api/community/shop/checkout/check', studio,
+                {method:'POST', body:JSON.stringify({token:data.token})});
+              if (!current() || version !== sequence) return;
+              if (result.studio_id !== studio || result.token !== data.token) throw Error('הבדיקה השתנתה. רעננו את החנות');
+              inventoryRows(document, inventory, result.memberships); showCheckout(result, true);
+            } catch (error) {if (current()) {outcome.textContent = error.message; check.disabled = false;}}
+          };
+          if (canWrite()) checkout.append(check);
+          checkout.append(outcome);
+        };
+        const render = () => {
+          content.replaceChildren();
+          const query = search.value.trim().toLocaleLowerCase();
+          const rows = catalog.filter(row => (filter.value === 'all' || filter.value === row.kind
+              || filter.value === 'class' && row.requires_class_selection)
+            && [row.name, ...(row.limitations || []).flatMap(section => section.values || [])].join(' ').toLocaleLowerCase().includes(query));
+          const groups = new Map();
+          for (const row of [...rows].sort((a,b) => (a.kind === 'session' ? 0 : 1) - (b.kind === 'session' ? 0 : 1))) {
+            if (!groups.has(row.kind)) {
+              const linked = row.requires_class_selection === true;
+              const group = element(document, linked ? 'details' : 'section', undefined, 'native-shop-group');
+              group.append(element(document, linked ? 'summary' : 'h3', {session:'כרטיסיות לרכישה',plan:'מנויים לרכישה',item:'מוצרים',trial:'אפשרויות ניסיון לפי שיעור',regular:'אפשרויות נוספות לפי שיעור'}[row.kind] || 'אפשרויות נוספות'));
+              if (linked) group.append(element(document, 'p', 'אפשרויות אלה משויכות לשיעורים מסוימים. בחרו את השיעור בלוח כדי לבדוק הרשמה ותשלום.', 'hint'));
+              groups.set(row.kind, group); content.append(group);
+            }
+            const item = element(document, 'article', undefined, 'native-item');
+            item.append(element(document, 'strong', row.name), element(document, 'p', `${row.price ?? 'מחיר לא זמין'} ₪${Number(row.sessions) > 0 ? ' · ' + row.sessions + ' כניסות' : ''}${row.recurring ? ' · חיוב מתחדש' : ''}`, 'native-pass-price'));
+            const info = element(document, 'div'); productTerms(document, info, row); item.append(info);
+            const details = element(document, 'button', 'פרטים מלאים מהסטודיו'); details.type = 'button';
+            details.onclick = async () => {
+              const version = sequence;
+              if (!current() || details.disabled) return;
+              details.disabled = true;
+              try {
+                const result = await request(`/api/community/shop/${row.id}`, studio);
+                if (!current() || version !== sequence) return;
+                if (result.studio_id !== studio || result.item?.id !== row.id) throw Error('פרטי המוצר השתנו. רעננו את החנות');
+                productTerms(document, info, result.item, true); details.remove();
+              } catch (error) {if (current()) {status.textContent = error.message; details.disabled = false;}}
+            };
+            item.append(details);
+            if (canWrite() && ['session','plan'].includes(row.kind)) {
+              const buy = element(document, 'button', row.kind === 'session' ? 'רכישת כרטיסייה' : 'רכישת מנוי'); buy.type = 'button';
+              buy.onclick = async () => {
+                const version = sequence;
+                if (!current() || buy.disabled || preparing) return;
+                preparing = true; buy.disabled = true; status.textContent = 'בודק את פרטי הכרטיסייה והחשבון…';
+                try {
+                  const result = await request(`/api/community/shop/${row.id}/checkout`, studio, {method:'POST',body:'{}'});
+                  if (!current() || version !== sequence) return;
+                  if (result.studio_id !== studio || result.item?.id !== row.id || !portalURL(result.portal_url)) throw Error('לא ניתן לאמת את אתר הרכישה. רעננו את החנות');
+                  showCheckout(result); checkout.scrollIntoView?.({block:'nearest',behavior:'instant'}); status.textContent = '';
+                } catch (error) {if (current()) status.textContent = error.message;}
+                finally {preparing = false; if (current()) buy.disabled = false;}
+              };
+              item.append(buy);
+            }
+            groups.get(row.kind).append(item);
+          }
+          if (!rows.length) content.append(element(document, 'p', query ? 'לא נמצאו מוצרים בחיפוש הזה. נסו שם אחר או בחרו את כל האפשרויות.' : 'לא הוחזרו מוצרים מהסוג הזה.', 'hint'));
+        };
+        const load = async (fresh = false) => {
+          const version = ++sequence; refresh.disabled = true; status.textContent = 'טוען…';
+          try {
+            const response = await request(fresh && canWrite() ? '/api/community/shop/refresh' : '/api/community/shop', studio,
+              fresh && canWrite() ? {method:'POST',body:'{}'} : undefined);
+            if (!current() || version !== sequence) return;
+            if (response.studio_id !== studio) throw Error('הסטודיו השתנה. פתחו את החנות מחדש');
+            catalog = response.items || []; inventoryRows(document, inventory, response.memberships);
+            showCheckout(response.pending_checkout); links.replaceChildren();
+            link(response.portal_url, 'בחירת מנוי באתר הרשמי', links);
+            link(response.product_portal_url, 'מוצרים בחנות הרשמית', links);
+            render(); status.textContent = response.inventory_checked_at ? 'הכרטיסיות נבדקו מול הסטודיו ב־' + new Date(response.inventory_checked_at * 1000).toLocaleString('he-IL') : 'יתרות ותוקף מהרישום האחרון ב־Arbox. אפשר לרענן כדי לבדוק עדכון.';
+          } catch (error) {if (current() && version === sequence) status.textContent = error.message;}
+          finally {if (current()) refresh.disabled = false;}
+        };
+        search.oninput = render; filter.onchange = render; refresh.onclick = () => load(true);
+        dialog.append(element(document, 'p', 'בחרו כרטיסייה, השלימו תשלום באתר הרשמי של הסטודיו וחזרו לכאן כדי לבדוק שהיא נוספה לחשבון.', 'hint'),
+          owned, refresh, status, checkout, controls, content, links);
+        dialog.addEventListener('close', () => {sequence++; dialog.remove(); if (currentDialog === dialog) currentDialog = null;}, {once:true});
+        target.append(dialog); dialog.showModal(); await load(); return;
+      }
       if (kind === 'diagnostics') {
         dialog.append(status, content);
         const states = {running:'בבדיקה', ok:'הבדיקה הושלמה', failed:'הבדיקה נכשלה', waiting:'ממתין — אין הצעה לאישור', unavailable:'לא נמצא בבדיקה', awaiting_sync:'ממתין לאימות ההרשמה', aliased:'נכללה בהתראת המקום שהתפנה', manual:'ממתין לאישור ידני', offer:'הצעה התקבלה', auto_booked:'ההרשמה אושרה אוטומטית', booked:'ההרשמה אומתה', expired:'ההצעה פגה', unverified_offer:'פרטי הצעה לא אומתו', free_blocked:'מסלול 0 ₪ מושהה', claimed:'ניסיון שליחה נשמר', submitted:'התקבלה לשליחה', unconfirmed:'תוצאת שליחה אינה ודאית', pending:'ממתינה בתור Discord', sending:'בשליחה ל־Discord', sent:'Discord אישר מסירה', unknown:'תוצאת מסירה אינה ודאית'};
@@ -232,32 +394,8 @@
           const response = await request(`/api/community/${kind}${query ? '?query=' + encodeURIComponent(query) : ''}`, studio);
           if (!current() || version !== sequence) return;
           if (response.studio_id !== studio) throw Error('הסטודיו השתנה. פתחו את החלון מחדש');
-          const rows = response[kind === 'shop' ? 'items' : kind] || [];
+          const rows = response[kind] || [];
           status.textContent = rows.length ? '' : 'אין פריטים להצגה';
-          for (const [href, title] of kind === 'shop' ? [
-            [response.portal_url, 'בחירת מנוי באתר הרשמי'],
-            [response.product_portal_url, 'מוצרים בחנות הרשמית'],
-          ] : []) {
-            try {
-              const url = new URL(href);
-              if (url.protocol === 'https:' && /^[a-z0-9-]+\.web\.arboxapp\.com$/.test(url.hostname) && !url.username && !url.password) {
-                const link = element(document, 'a', title, 'native-shop-link');
-                link.href = url.href; link.target = '_blank'; link.rel = 'noopener noreferrer'; content.append(link);
-              }
-            } catch (_) {}
-          }
-          const groups = new Map();
-          const productInfo = (target, row, full = false) => {
-            target.replaceChildren(element(document, 'p', row.description || '', 'hint'));
-            for (const section of row.limitations || []) {
-              target.append(element(document, 'strong', section.header));
-              const list = element(document, 'ul');
-              for (const value of section.values || []) list.append(element(document, 'li', value));
-              target.append(list);
-            }
-            if (full && !row.limitations?.length)
-              target.append(element(document, 'p', 'לא הוחזרו מגבלות מפורטות למוצר הזה. יש לבדוק התאמה ותנאים באתר הסטודיו.', 'hint'));
-          };
           for (const row of rows) {
             const item = element(document, 'article', undefined, 'native-item');
             item.append(element(document, 'strong', row.name || row.title || 'עדכון'));
@@ -277,38 +415,11 @@
                 };
                 item.append(button);
               }
-            } else if (kind === 'shop') {
-              item.append(element(document, 'p', `${row.price ?? 'מחיר לא זמין'} ₪${Number(row.sessions) > 0 ? ' · ' + row.sessions + ' כניסות' : ''}${row.recurring === true ? ' · חיוב מתחדש' : ''}`));
-              const info = element(document, 'div'); productInfo(info, row); item.append(info);
-              const details = element(document, 'button', 'פרטים מלאים מהסטודיו'); details.type = 'button';
-              details.onclick = async () => {
-                if (!current() || version !== sequence || details.disabled) return;
-                details.disabled = true;
-                try {
-                  const result = await request(`/api/community/shop/${row.id}`, studio);
-                  if (!current() || version !== sequence) return;
-                  if (result.studio_id !== studio || result.item?.id !== row.id) throw Error('פרטי המוצר השתנו. רעננו את החנות');
-                  productInfo(info, result.item, true); details.remove();
-                } catch (error) {
-                  if (current() && version === sequence) {status.textContent = error.message; details.disabled = false;}
-                }
-              };
-              item.append(details);
             } else {
               item.append(element(document, 'p', row.message || ''), element(document, 'small', row.created_at || '', 'hint'));
               if (typeof row.has_read === 'boolean') item.append(element(document, 'small', row.has_read ? 'נקראה' : 'טרם נקראה', 'native-read-state'));
             }
-            if (kind === 'shop') {
-              if (!groups.has(row.kind)) {
-                const linked = row.requires_class_selection === true;
-                const group = element(document, linked ? 'details' : 'section', undefined, 'native-shop-group');
-                const label = {plan: 'מנויים', session: 'כרטיסיות', trial: 'אפשרויות ניסיון לפי שיעור', regular: 'אפשרויות נוספות לפי שיעור', item: 'מוצרים'}[row.kind] || 'אפשרויות נוספות';
-                group.append(element(document, linked ? 'summary' : 'h3', label));
-                if (linked) group.append(element(document, 'p', 'האפשרויות משויכות לשיעורים מסוימים. בחרו שיעור ובדקו את תנאי ההרשמה; המחיר לבדו אינו קובע זכאות.', 'hint'));
-                groups.set(row.kind, group); content.append(group);
-              }
-              groups.get(row.kind).append(item);
-            } else content.append(item);
+            content.append(item);
           }
         } catch (error) { if (current() && version === sequence) status.textContent = error.message; }
       };
@@ -321,7 +432,6 @@
         form.append(input, search, all); dialog.append(form);
       }
       if (kind === 'notifications') dialog.append(element(document, 'p', 'מרכז העדכונים של Arbox. זהו רענון מהשרת; התראות לטלפון נשלחות דרך הערוצים שהגדרת.', 'hint'));
-      if (kind === 'shop') dialog.append(element(document, 'p', 'הקטלוג מוצג לפי הסטודיו הנבחר. בחירת מסלול ותשלום מתבצעים באתר הרשמי או באפליקציית הסטודיו. הרשמה לשיעור בודד ב־0 ₪ זמינה מתוך השיעור עצמו.', 'hint'));
       const refresh = element(document, 'button', 'רענון'); refresh.onclick = () => load();
       dialog.append(status, content, refresh); target.append(dialog);
       dialog.addEventListener('close', () => {sequence++; content.replaceChildren(); dialog.remove(); if (currentDialog === dialog) currentDialog = null;}, {once: true});
@@ -331,6 +441,7 @@
       const button = element(document, 'button', title); button.type = 'button'; button.onclick = () => open(kind); buttons.append(button);
     }
     return {close: () => currentDialog?.close(), isOpen: () => currentDialog?.open === true,
+      openShop: () => open('shop'),
       openPolicy: session => open('policy', session)};
   }
   function openStandbyPolicy(options) {

@@ -1407,9 +1407,16 @@ $("#refRange").addEventListener("click", () => {
 
 /* ----------------------------------------------------------------- mine */
 
-const membershipUI = () => import('/static/membership-ui.js?v=1');
+const membershipUI = () => import('/static/membership-ui.js?v=2');
 function openStudioMemberships() {
   state.settingsPane = 'studio'; showView('settings');
+}
+function openPassShop() {
+  state.nativeFeatures?.close();
+  state.nativeFeatures = ArboxNative.mount({document, getStudio: () => state.selectedStudioId,
+    request: (path, studio, options = {}) => api(path, {...options, headers: {'X-Arbox-Studio-Id': String(studio)}}),
+    confirm: message => confirm(message), toast});
+  return state.nativeFeatures.openShop();
 }
 async function renderFacetSelect(host, text, values, selected, change) {
   const ui = await import('/static/filter-picker.js?v=2');
@@ -1530,7 +1537,7 @@ async function renderMineData(data, studio, quotaLoad) {
   quotaLoad.then(([quota, ui, filters]) => {
     if (!current()) return;
     const combined=document.createElement('div');combined.className='my-overview';
-    combined.append(ui.quotaSummary(quota, openStudioMemberships),filters.workoutSummary(allUpcoming,{filters:state.mineFilters,open:state.mineSummaryOpen,toggle:value=>{state.mineSummaryOpen=value;},change:patch=>{state.mineFilters={...state.mineFilters,...patch};renderMineData(data,studio,quotaLoad);}}));
+    combined.append(ui.quotaSummary(quota, openStudioMemberships, openPassShop),filters.workoutSummary(allUpcoming,{filters:state.mineFilters,open:state.mineSummaryOpen,toggle:value=>{state.mineSummaryOpen=value;},change:patch=>{state.mineFilters={...state.mineFilters,...patch};renderMineData(data,studio,quotaLoad);}}));
     quotaHost.replaceChildren(combined);
   }).catch(e => {
     if (!current()) return;

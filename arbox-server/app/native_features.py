@@ -438,6 +438,30 @@ async def forward_notifications(engine):
 
 
 SHOP_KINDS = ("plan", "session", "trial", "regular", "item")
+CHECKOUT_SECONDS = 48 * 3600
+
+
+def owned_memberships(rows):
+    """Inventory evidence only; never expose the stored payment-card fields."""
+    return [{k: row.get(k) for k in ('id', 'membership_type_id', 'plan', 'active',
+             'start', 'end', 'sessions_left', 'sessions_on_purchase', 'recurring')}
+            for row in rows if isinstance(row, dict) and type(row.get('id')) is int and row['id'] > 0]
+
+
+def checkout_key(s):
+    from .standby_policy import scope
+    return 'shop_checkout:' + scope(s.rules_engine)
+
+
+async def pending_checkout(s):
+    saved = await s.store.get_meta(checkout_key(s))
+    if not isinstance(saved, dict) or not 0 <= time.time() - saved.get('created', 0) < CHECKOUT_SECONDS:
+        return None
+    return saved
+
+
+def checkout_view(saved):
+    return {k: saved.get(k) for k in ('token', 'item', 'portal_url', 'created', 'state', 'matched')}
 
 
 def shop_products(data, studio_id, location_id):
@@ -482,8 +506,82 @@ async def shop(request: Request, x_api_key: str | None = Header(None)):
                                  s.syncer.location_id, s.client.whitelabel)
     except ArboxError:
         pass  # The catalog remains useful even when portal metadata is absent.
+    pending = await pending_checkout(s)
     return {"studio_id": s.syncer.box_id, "items": items, "checkout": "studio_portal" if portal else "studio_app",
-            "portal_url": portal, "product_portal_url": portal.replace('/membership?', '/shop?') if portal else None}
+            "portal_url": portal, "product_portal_url": portal.replace('/membership?', '/shop?') if portal else None,
+            "memberships": owned_memberships(await s.store.get_meta('memberships') or []),
+            "inventory_checked_at": await s.store.get_meta(checkout_key(s) + ':checked'),
+            "pending_checkout": checkout_view(pending) if pending else None}
+
+
+@router.post('/community/shop/refresh')
+async def refresh_shop(request: Request, x_api_key: str | None = Header(None)):
+    s = state_for(request, x_api_key)
+    try:
+        await s.rules_engine.refresh_membership_inventory(force=True)
+    except ArboxError:
+        raise HTTPException(502, 'לא ניתן לרענן כרטיסיות כרגע. נסו שוב; אין צורך לרכוש מחדש')
+    await s.store.set_meta(checkout_key(s) + ':checked', time.time())
+    return await shop(request, x_api_key)
+
+
+@router.post('/community/shop/{product_id}/checkout')
+async def prepare_checkout(product_id: int, request: Request, x_api_key: str | None = Header(None)):
+    """Remember a fresh inventory before handing payment to the public portal.
+
+    This never calls a purchase/payment endpoint and never handles card data.
+    The portal does not expose a verified product-selection URL, so its user
+    must select the same named product and finish payment there.
+    """
+    s = state_for(request, x_api_key)
+    details = await shop_details(product_id, request, x_api_key)
+    item = details['item']
+    if item['kind'] not in ('session', 'plan'):
+        raise HTTPException(409, 'בחרו כרטיסייה או מנוי. אפשרויות לפי שיעור נרכשות מתוך השיעור')
+    try:
+        portal = official_portal(await s.client.studio_locations(), s.syncer.box_id,
+                                 s.syncer.location_id, s.client.whitelabel)
+        if not portal:
+            raise HTTPException(409, 'לא נמצא אתר רכישה רשמי לסטודיו הזה')
+        previous = await pending_checkout(s)
+        if previous and previous['item']['id'] == product_id and previous['state'] == 'pending':
+            previous.update(item=item, portal_url=portal)
+            await s.store.set_meta(checkout_key(s), previous)
+            return {'studio_id': s.syncer.box_id, **checkout_view(previous)}
+        await s.rules_engine.refresh_membership_inventory(force=True)
+    except ArboxError:
+        raise HTTPException(502, 'לא ניתן להכין את הרכישה כרגע. לא בוצע חיוב')
+    saved = {'token': secrets.token_urlsafe(24), 'item': item, 'portal_url': portal,
+             'created': time.time(), 'state': 'pending', 'matched': [],
+             'before_ids': [m['id'] for m in owned_memberships(await s.store.get_meta('memberships') or [])]}
+    await s.store.set_meta(checkout_key(s), saved)
+    await s.store.set_meta(checkout_key(s) + ':checked', time.time())
+    return {'studio_id': s.syncer.box_id, **checkout_view(saved)}
+
+
+class CheckoutCheckBody(BaseModel):
+    token: str = Field(min_length=20, max_length=100)
+
+
+@router.post('/community/shop/checkout/check')
+async def check_checkout(body: CheckoutCheckBody, request: Request, x_api_key: str | None = Header(None)):
+    s = state_for(request, x_api_key)
+    saved = await pending_checkout(s)
+    if not saved or not secrets.compare_digest(saved['token'], body.token):
+        raise HTTPException(409, 'בדיקת הכרטיסייה השתנתה או פגה. רעננו את החנות ובדקו את הכרטיסיות שלכם')
+    try:
+        await s.rules_engine.refresh_membership_inventory(force=True)
+    except ArboxError:
+        raise HTTPException(502, 'לא ניתן לבדוק כעת מול הסטודיו. אין צורך לשלם שוב; נסו לבדוק מאוחר יותר')
+    members = owned_memberships(await s.store.get_meta('memberships') or [])
+    # Existing cards, changed balances and same-name products do not establish
+    # a new card. This verifies inventory, not a payment-provider receipt.
+    matched = [m for m in members if m['id'] not in saved['before_ids']
+               and type(m.get('membership_type_id')) is int and m['membership_type_id'] == saved['item']['id']]
+    saved.update(state='found' if matched else 'pending', matched=matched)
+    await s.store.set_meta(checkout_key(s), saved)
+    await s.store.set_meta(checkout_key(s) + ':checked', time.time())
+    return {'studio_id': s.syncer.box_id, **checkout_view(saved), 'memberships': members}
 
 
 @router.get("/community/shop/{product_id}")

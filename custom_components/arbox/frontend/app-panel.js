@@ -2,13 +2,13 @@ import { feedbackTemplate, mountFeedback } from "./feedback-form.js?v=3.5.4";
 import {renderCalendar, calendarRange, calendarSignature} from './panel-calendar.js?v=3.4.1';
 import {renderJournal, journalSignature} from './panel-journal.js?v=3.4.0';
 import {policySummary, policyEditor} from './membership-policy.js?v=3';
-import {quotaSummary, quotaRow, membershipDisclosure} from './membership-ui.js?v=1';
+import {quotaSummary, quotaRow, membershipDisclosure} from './membership-ui.js?v=2';
 import {membershipChoice} from './membership-choice.js?v=2';
 import {calendarLinks} from './session-calendar.js?v=1';
 import {filterPicker, workoutSummary} from './filter-picker.js?v=2';
 import './attendees.js?v=4';
 import './cancel-confirmation.js?v=1';
-import './native-features.js?v=7';
+import './native-features.js?v=8';
 
 const TABS = [
   ["overview", "◈", "סקירה"],
@@ -268,7 +268,7 @@ export class ArboxAppPanel extends HTMLElement {
     const attendeesCSS = node('link'); attendeesCSS.rel = 'stylesheet';
     attendeesCSS.href = new URL('./attendees.css?v=2', import.meta.url).href;
     const nativeCSS = node('link'); nativeCSS.rel = 'stylesheet';
-    nativeCSS.href = new URL('./native-features.css?v=2', import.meta.url).href;
+    nativeCSS.href = new URL('./native-features.css?v=3', import.meta.url).href;
     this._attendees?.destroy();
     this.shadowRoot.replaceChildren(css, membershipCSS, attendeesCSS, nativeCSS, this._shell);
     this._attendees = globalThis.Attendees.create({document, mount: this.shadowRoot,
@@ -724,8 +724,16 @@ export class ArboxAppPanel extends HTMLElement {
   }
   quota() {
     const wrap = node('section', null, 'quota-card quota-compact');
-    wrap.append(quotaSummary(this._data.summary?.quota, () => this.navigate('studio')));
+    wrap.append(quotaSummary(this._data.summary?.quota, () => this.navigate('studio'), () => this.openPassShop()));
     return wrap;
+  }
+  openPassShop() {
+    this._nativeFeatures?.close();
+    this._nativeFeatures = globalThis.ArboxNative.mount({document, mount:this.shadowRoot,
+      getStudio:()=>this.context().studio_id, canWrite:()=>this.canWrite(),
+      request:(path,studio,options)=>this.nativeRequest(path,studio,options),
+      confirm:message=>globalThis.confirm(message), toast:message=>this.toast(message)});
+    return this._nativeFeatures.openShop();
   }
   keepInline(editor) {
     this._inlineEditor = editor;
@@ -1196,6 +1204,13 @@ export class ArboxAppPanel extends HTMLElement {
       return result.data;
     }
     if (options.method === 'POST') {
+      if (url.pathname === '/api/community/shop/refresh')
+        return this.act('shop_refresh', {}, this.context(), {close:false});
+      if (url.pathname === '/api/community/shop/checkout/check')
+        return this.act('shop_checkout_check', JSON.parse(options.body), this.context(), {close:false});
+      const checkout = url.pathname.match(/^\/api\/community\/shop\/(\d+)\/checkout$/);
+      if (checkout)
+        return this.act('shop_checkout', {product_id:Number(checkout[1])}, this.context(), {close:false});
       const friend = url.pathname.match(/^\/api\/community\/friends\/(\d+)$/);
       if (!friend) throw Error('פעולה לא נתמכת');
       return this.act('friend_action', {user_id: Number(friend[1]), ...JSON.parse(options.body)}, this.context(), {close: false});

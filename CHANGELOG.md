@@ -3,6 +3,12 @@
 This file describes user-facing changes. Published artifacts and generated commit
 lists are available in [GitHub Releases](https://github.com/roeidalm/arbox-companion/releases).
 
+## 1.71.0
+
+- Open cards and the studio shop directly from My Workouts in the website and HA. Show the account's card balance, active status and validity dates separately from products for sale; missing balances and expiry dates stay unknown. Search products by name or their returned class eligibility and filter cards, plans or products.
+- Prepare a studio/account-bound purchase handoff with freshly verified product terms and a membership inventory snapshot. Complete payment in the official studio website, then check that a new membership of the exact product type appeared in Arbox. Pending flows survive closed dialogs, browser restarts and server restarts for 48 hours.
+- An existing card, a changed balance, a same-name product or returning from the payment page never counts as a newly added card. Inventory verification is separate from the studio's payment receipt and class registration. No card details or paid purchase request pass through Companion. Integration 3.11.0 adds the same flow with action permissions.
+
 ## 1.70.2
 
 - Correlate a verified native waitlist offer with the personal `boxMessage` push that describes the same class and approval deadline. Feed, inbox and manual forwarding share a durable receipt; the first delivery attempt wins in either order. Unrecognized messages retain their normal forwarding behavior.

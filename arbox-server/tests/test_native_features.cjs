@@ -165,6 +165,62 @@ test('late product details cannot appear after a studio change', async () => {
   assert.equal(descend(doc.body).some(n => n.textContent === 'LATE PRIVATE TERMS'), false);
 });
 
+test('pass purchase waits for exact inventory evidence, retains a pending flow and never submits payment data', async () => {
+  const doc=document(), host=new Element('section'), calls=[];
+  const item={id:8,kind:'session',name:'Jam Pass (x1)',price:45};
+  const pending={studio_id:10,token:'t'.repeat(32),item,portal_url:'https://studio.web.arboxapp.com/membership?location=20',state:'pending'};
+  let found=false;
+  mount({document:doc,host,getStudio:()=>10,request:async (path,studio,options)=>{
+    calls.push({path,studio,options});
+    if(path.endsWith('/check')) return {...pending,state:found?'found':'pending',matched:found?[{id:102,plan:item.name,sessions_left:1}]:[],memberships:[]};
+    if(path.endsWith('/checkout')) return pending;
+    return {studio_id:10,items:[item],memberships:[{id:101,plan:'Old card',sessions_left:0,end:'2026-12-31'}]};
+  }});
+  await host.children[2].children[2].onclick();
+  const all=()=>descend(doc.body), buy=()=>all().find(n=>n.textContent==='רכישת כרטיסייה');
+  assert.ok(all().some(n=>n.textContent==='0 כניסות נותרו לפי Arbox'));
+  await buy().onclick();
+  assert.equal(calls.length,2); // Preparing alone is not a purchase or a success.
+  assert.equal(all().some(n=>n.textContent==='הכרטיסייה נוספה לחשבון'),false);
+  assert.equal(all().find(n=>n.tagName==='a').href,pending.portal_url);
+  await all().find(n=>n.textContent==='סיימתי לשלם — בדיקת הכרטיסייה').onclick();
+  assert.ok(all().some(n=>n.textContent.includes('עדיין לא נמצאה כרטיסייה חדשה')));
+  found=true;
+  await all().find(n=>n.textContent==='סיימתי לשלם — בדיקת הכרטיסייה').onclick();
+  assert.ok(all().some(n=>n.textContent==='הכרטיסייה נוספה לחשבון'));
+  assert.ok(calls.every(c=>c.studio===10 && (!c.options || c.options.method==='POST')));
+  assert.deepEqual(calls.slice(1).map(c=>c.path),['/api/community/shop/8/checkout','/api/community/shop/checkout/check','/api/community/shop/checkout/check']);
+  assert.deepEqual(JSON.parse(calls[2].options.body),{token:pending.token});
+});
+
+test('a restored checkout stays scoped and read-only HA cannot prepare or check a purchase', async () => {
+  for(const writable of [false,true]) {
+    const doc=document(),host=new Element('section'),calls=[];
+    mount({document:doc,host,getStudio:()=>10,canWrite:()=>writable,request:async path=>{
+      calls.push(path);return {studio_id:10,items:[{id:8,kind:'session',name:'Jam Pass'}],
+        pending_checkout:{token:'t'.repeat(32),item:{id:8,name:'Jam Pass'},state:'pending',portal_url:'https://studio.web.arboxapp.com/membership'}};
+    }});
+    await host.children[2].children[2].onclick();
+    const nodes=descend(doc.body);
+    assert.equal(nodes.some(n=>n.textContent==='רכישת כרטיסייה'),writable);
+    assert.equal(nodes.some(n=>n.textContent==='סיימתי לשלם — בדיקת הכרטיסייה'),writable);
+    assert.deepEqual(calls,['/api/community/shop']);
+  }
+});
+
+test('shop search includes verified class eligibility and filters product kinds', async () => {
+  const doc=document(),host=new Element('section');
+  mount({document:doc,host,getStudio:()=>10,request:async()=>({studio_id:10,items:[
+    {id:1,kind:'session',name:'Entry card',limitations:[{header:'Available Classes',values:['Open Jam']}]},
+    {id:2,kind:'plan',name:'Monthly acro'}]})});
+  await host.children[2].children[2].onclick();
+  const search=descend(doc.body).find(n=>n.type==='search'),filter=descend(doc.body).find(n=>n.tagName==='select');
+  search.value='open jam';search.oninput();
+  assert.equal(descend(doc.body).filter(n=>n.tagName==='article').length,1);
+  filter.value='plan';filter.onchange();
+  assert.equal(descend(doc.body).filter(n=>n.tagName==='article').length,0);
+});
+
 test('notification inbox displays only known read state and rejects unsafe portal links', async () => {
   const doc = document(), host = new Element('section');
   mount({document: doc, host, getStudio: () => 10, request: async () => ({studio_id: 10,

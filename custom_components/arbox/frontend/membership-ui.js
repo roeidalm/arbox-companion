@@ -61,7 +61,7 @@ export function quotaRow(member, {shortName} = {}) {
   return row;
 }
 
-export function quotaSummary(quota, manage) {
+export function quotaSummary(quota, manage, shop) {
   const wrap = node('section', null, 'mu-summary');
   wrap.setAttribute('aria-label', 'המנויים והמכסה שלי');
   if (quota?.memberships?.length) for (const member of quota.memberships) {
@@ -81,6 +81,10 @@ export function quotaSummary(quota, manage) {
   if (manage) {
     const b = node('button', 'ניהול מנויים בסטודיו', 'mu-manage');
     b.type = 'button'; b.onclick = manage; wrap.append(b);
+  }
+  if (shop) {
+    const b = node('button', 'כרטיסיות וחנות', 'mu-manage');
+    b.type = 'button'; b.onclick = shop; wrap.append(b);
   }
   return wrap;
 }

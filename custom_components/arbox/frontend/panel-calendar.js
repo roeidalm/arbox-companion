@@ -115,8 +115,8 @@ export function renderCalendar(panel,{mine=false}={}) {
       cell.append(dayButton,badges(sessions,true));
       cell.onclick=event=>{if(!event.target.closest('button'))selectDay(date);};
       for(const s of monthPreviewSessions(sessions)){
-        const status=calendarStatus(s),b=btn(`${status?.icon||''} ${(s.start_time||'').slice(0,5)} ${s.category_name||'אימון'}`,()=>panel.openSession(s),`pc-event ${status?`pc-${status.key}`:''}`);
-        b.title=[s.category_name,s.coach_name,status?.label].filter(Boolean).join(' · ');cell.append(b);
+        const status=calendarStatus(s),b=btn(`${s.friends?.count ? "👥 " : ""}${status?.icon||''} ${(s.start_time||'').slice(0,5)} ${s.category_name||'אימון'}`,()=>panel.openSession(s),`pc-event ${status?`pc-${status.key}`:''}`);
+        b.title=[s.category_name,s.coach_name,status?.label,globalThis.Attendees?.friendLabel(s)].filter(Boolean).join(' · ');cell.append(b);
       }
       if(sessions.length>3)cell.append(btn(`עוד ${sessions.length-3}`,()=>selectDay(date),'pc-more'));
       grid.append(cell);

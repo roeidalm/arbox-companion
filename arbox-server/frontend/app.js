@@ -53,6 +53,8 @@ const REASON_LABELS = {
 };
 
 const attendees = Attendees.create({document, getStudio: () => state.selectedStudioId,
+  canWrite: () => canAct(), confirm: message => confirm(message),
+  friendAction: (id, action, studio) => api(`/api/community/friends/${id}`, {method:'POST',body:JSON.stringify({action}),headers:{'X-Arbox-Studio-Id':String(studio)}}),
   request: (id, studio, signal) => api(`/api/schedule/${id}/attendees`, {
     headers: {'X-Arbox-Studio-Id': String(studio)}, signal,
   }),
@@ -890,7 +892,7 @@ function renderMonthGrid(grid, byDate, anchor) {
       it.type = "button";
       it.style.borderInlineStartColor = s.category_color || "var(--line)";
       const status = calendarStatus(s);
-      it.textContent = `${status ? status.icon + " " : ""}` +
+      it.textContent = `${s.friends?.count ? "👥 " : ""}${status ? status.icon + " " : ""}` +
         `${(s.start_time || "").slice(0, 5)} ${s.category_name || ""}`;
       it.classList.toggle("has-status", Boolean(status));
       if (status) it.classList.add(`status-${status.cls}`);
@@ -1107,6 +1109,11 @@ function renderSession(s) {
     el.appendChild(c);
   }
 
+  const friendText = Attendees.friendLabel(s);
+  if (friendText) {
+    const badge=document.createElement('span');badge.className='friends-class-badge'+(s.user_booked == null ? ' friends-class-invitation' : '');
+    badge.textContent=friendText;el.append(badge);
+  }
   const row2 = document.createElement("div");
   row2.className = "row";
   const cap = document.createElement("span");
@@ -1428,6 +1435,13 @@ const membershipUI = () => import('/static/membership-ui.js?v=2');
 function openStudioMemberships() {
   state.settingsPane = 'studio'; showView('settings');
 }
+function openFriends() {
+  state.nativeFeatures?.close();
+  state.nativeFeatures = ArboxNative.mount({document, getStudio: () => state.selectedStudioId,
+    request: (path, studio, options = {}) => api(path, {...options, headers: {'X-Arbox-Studio-Id': String(studio)}}),
+    confirm: message => confirm(message), toast});
+  return state.nativeFeatures.openFriends();
+}
 function openPassShop() {
   state.nativeFeatures?.close();
   state.nativeFeatures = ArboxNative.mount({document, getStudio: () => state.selectedStudioId,
@@ -1554,6 +1568,7 @@ async function renderMineData(data, studio, quotaLoad) {
   quotaLoad.then(([quota, ui, filters]) => {
     if (!current()) return;
     const combined=document.createElement('div');combined.className='my-overview';
+    const friendsButton=document.createElement('button');friendsButton.type='button';friendsButton.textContent='חברים ובקשות חברות';friendsButton.onclick=openFriends;combined.append(friendsButton);
     combined.append(ui.quotaSummary(quota, openStudioMemberships, openPassShop),filters.workoutSummary(allUpcoming,{filters:state.mineFilters,open:state.mineSummaryOpen,toggle:value=>{state.mineSummaryOpen=value;},change:patch=>{state.mineFilters={...state.mineFilters,...patch};renderMineData(data,studio,quotaLoad);}}));
     quotaHost.replaceChildren(combined);
   }).catch(e => {
@@ -1646,6 +1661,7 @@ async function renderMineData(data, studio, quotaLoad) {
     c.appendChild(grow);
     const badge = statusBadge(s);
     if (badge) c.appendChild(badge);
+    if (s.friends?.count) {const b=document.createElement('span');b.className='friends-class-badge';b.textContent=Attendees.friendLabel(s);c.append(b);}
     if (canAct()) c.appendChild(attendeesButton(s));
     if (!s.automation_skipped) c.appendChild(calendarLinks(s.schedule_id));
     const uncertain = s.planning?.state === 'uncertain';

@@ -57,6 +57,7 @@ ACTIONS = {
     "membership_policy_save": ("PUT", "/membership-policies/{id}", "membership_id", {"category_ids", "limits", "fingerprint"}),
     "book": ("POST", "/book", None, {"schedule_id", "membership_user_id"}),
     "single_class": ("POST", "/schedule/{id}/single-class", "schedule_id", {"token"}),
+    "friend_preferences": ("PUT", "/community/friends/preferences", None, {"notify_shared_classes"}),
     "friend_action": ("POST", "/community/friends/{id}", "user_id", {"action"}),
     "standby_policy_save": ("PUT", "/standby-policy", None, {"mode", "min_hours_before"}),
     "class_standby_policy_save": ("PUT", "/schedule/{id}/standby-policy", "schedule_id", {"mode", "min_hours_before", "occurrence_token"}),

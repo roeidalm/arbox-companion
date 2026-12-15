@@ -95,6 +95,10 @@ async def _startup_sync(store, syncer, rules_engine=None) -> None:
             await rules_engine.journal_tick()
         except Exception as err:  # noqa: BLE001
             _LOGGER.warning("Startup journal check failed: %s", err)
+        try:
+            await rules_engine.friends_tick()
+        except Exception as err:
+            _LOGGER.warning("Startup friend check failed: %s", type(err).__name__)
 
 
 @asynccontextmanager
@@ -224,6 +228,7 @@ async def lifespan(app: FastAPI):
                       id="studio_messages")
     scheduler.add_job(in_studios(rules_engine.upstream_notifications_tick), IntervalTrigger(minutes=5),
                       id="upstream_notifications")
+    scheduler.add_job(in_studios(rules_engine.friends_tick), IntervalTrigger(minutes=3), id='friend_presence')
     scheduler.add_job(in_studios(rules_engine.invoice_tick), IntervalTrigger(minutes=5), id='invoice_sync')
     # no-ops instantly unless a pre-class reminder is configured
     scheduler.add_job(in_studios(rules_engine.class_reminder_tick), IntervalTrigger(minutes=5))

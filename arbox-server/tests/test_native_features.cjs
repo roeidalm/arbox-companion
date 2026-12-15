@@ -353,3 +353,21 @@ test('read-only invoice panel exposes no saving, source download reservation or 
   assert.equal(nodes.some(n=>['שמירת מסמך מהסטודיו','הורדה בלבד — בלי לשמור במערכת','מחיקת חשבונית שמורה'].includes(n.textContent)),false);
   assert.equal(nodes.some(n=>n.textContent==='הורדת חשבונית'),true);
 });
+
+test('friend management separates incoming, outgoing and accepted relations and refreshes after a deliberate action', async () => {
+  const doc=document(),host=new Element('section'),calls=[];
+  const response={studio_id:10,preferences:{notify_shared_classes:true},friends:[
+    {id:42,name:'Incoming',status:'received',actions:['approveFriend']},
+    {id:43,name:'Outgoing',status:'sent',actions:['abortFriendRequest']},
+    {id:44,name:'Accepted',status:'friends',actions:['removeFriend']}]};
+  const ui=mount({document:doc,host,getStudio:()=>10,confirm:()=>true,request:async(path,studio,options)=>{
+    calls.push({path,studio,options});return response;}});
+  await ui.openFriends();
+  const nodes=descend(doc.body);
+  assert.ok(nodes.some(n=>n.textContent==='בקשות שהתקבלו · 1'));
+  assert.ok(nodes.some(n=>n.textContent==='בקשות שנשלחו · 1'));
+  await nodes.find(n=>n.textContent==='אישור חברות').onclick();
+  assert.equal(calls[1].path,'/api/community/friends/42');
+  assert.deepEqual(JSON.parse(calls[1].options.body),{action:'approveFriend'});
+  assert.equal(calls[2].path,'/api/community/friends');
+});

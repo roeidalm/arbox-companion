@@ -27,8 +27,8 @@ def test_roster_only_returns_names_and_safe_photos_and_preserves_distinct_people
                               {"id": 3, "schedule_user_id": 103, "full_name": "דנה לוי"},
                               {"id": 4, "full_name": "Cancelled", "late_cancellation": 1}]
     assert roster(data) == {"status": "available", "registered": 2,
-                            "attendees": [{"name": "דנה לוי", "image_url": PHOTO},
-                                          {"name": "יובל"}, {"name": "דנה לוי"}]}
+                            "attendees": [{"name": "דנה לוי", "user_id":1,"image_url": PHOTO},
+                                          {"name": "יובל","user_id":2}, {"name": "דנה לוי","user_id":3}]}
 
 
 @pytest.mark.parametrize("image", [None, "", {}, 12, "javascript:alert(1)",
@@ -73,7 +73,7 @@ def app():
     app.state.settings = SimpleNamespace(api_key="secret")
     app.state.store = SimpleNamespace(get_session=AsyncMock(return_value={
         "schedule_id": 42, "box_id": 10, "date": "2026-10-12"}))
-    app.state.client = SimpleNamespace(schedule_between=AsyncMock(return_value=[session()]))
+    app.state.client = SimpleNamespace(user_id=99, friend_relations=AsyncMock(return_value=[]),schedule_between=AsyncMock(return_value=[session()]))
     app.include_router(router)
     return app
 

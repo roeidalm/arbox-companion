@@ -241,6 +241,19 @@ async def schedule_attendees(schedule_id: int, request: Request,
         raise HTTPException(502, "לא ניתן לטעון נרשמים מארבוקס כרגע. נסו שוב") from None
     if result is None:
         raise HTTPException(404, "האימון כבר אינו מופיע בלוח של הסטודיו")
+    if result['status'] == 'available':
+        from .native_features import friend
+        ids = [r['user_id'] for r in result['attendees'] if r.get('user_id') and r['user_id'] != s.client.user_id]
+        try:
+            relations = await s.client.friend_relations(ids) if ids else []
+        except ArboxError:
+            relations = []
+            result['friendship_unavailable'] = True
+        known = {r['id']:r for row in relations if (r := friend(row, current_user_id=s.client.user_id))}
+        for person in result['attendees']:
+            uid = person.get('user_id')
+            if uid in known:
+                person['friendship'] = {k:known[uid][k] for k in ('status','actions')}
     return result
 
 
@@ -276,6 +289,9 @@ async def schedule(
         states = ((await s.rules_engine.quota_status()) or {}).get("plan_states", {})
         for row in sessions:
             row["planning"] = states.get(str(row["schedule_id"]))
+    if has_key(request, x_api_key):
+        from .friends import annotate as annotate_friends
+        await annotate_friends(s.rules_engine, sessions)
     return {
         "sessions": _annotate(
             sessions, lambda name: s.rules_engine._blocked({"category_name": name}),
@@ -429,6 +445,9 @@ async def me(request: Request, x_api_key: str | None = Header(None)):
             event = changes.get(row['schedule_id'])
             if event and event['status'] == 'planning_change_accepted':
                 row['planning_change'] = {**event['planning_change'], 'accepted_at': event['occurred_at']}
+    if has_key(request, x_api_key):
+        from .friends import annotate as annotate_friends
+        await annotate_friends(s.rules_engine, sessions)
     return {
         "membership": (await s.store.get_meta("membership")
                        if has_key(request, x_api_key) else None),

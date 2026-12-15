@@ -65,10 +65,28 @@ using `our_relation.my_request`, and status 1 means accepted.
 The live profile's `friend_connection` rows instead carry `users_id` and
 `friend_users_id`; pending direction is derived using the current account id.
 
-Implemented: on-demand friend list, name search, and explicit per-person
-confirmation of these actions. Names render as text. The API returns a limited
-projection and does not persist other members' profiles. HA viewing rights do
-not authorize friendship changes. Unknown relation shapes do not invent an action.
+Implemented: incoming, outgoing and accepted sections, name search, and explicit
+per-person actions from both the friend manager and attendee roster. The native
+`POST friendConnection/schedule` read with `{users_ids}` resolves relationship
+status for search/roster identities. Live evidence on 2026-12-15 found an incoming
+request in `messagesCenter` that was absent from `profile.friend_connection`.
+Inbox events supply candidate ids only: historical requests are checked against
+current native relations before any approval is offered. Newly submitted targets
+are retained by id before a potentially uncertain write so they remain manageable.
+
+Accepted friends' visible class attendance is polled every three minutes over
+the next 30 days. Classes show friend counts/names and whether the owner is booked.
+New shared attendance emits one deduplicated `studio` notification per account,
+studio, exact class occurrence and friend. Initial snapshots, newly accepted
+friends, unavailable/hidden rosters and stale snapshots never generate historical
+join notices. Pending contacts and lead/booking ids do not count as friends.
+The feature neither registers the owner nor invites members automatically.
+
+Names render as text. Other members' profiles remain transient; persisted
+presence contains only person ids, occurrence fingerprints, visibility and check
+timestamps. HA viewing rights do not authorize friendship changes. Public schedule
+reads do not receive personal friend annotations. Per-studio shared-class alerts
+can be disabled in the manager without changing notification channel settings.
 
 ## Notifications
 

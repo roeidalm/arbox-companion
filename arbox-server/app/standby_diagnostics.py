@@ -72,9 +72,12 @@ async def view(engine):
                 saved = {**saved, 'state':'booked', 'at':now().isoformat(), 'reason':'כעת קיימת הרשמה מאומתת בנתוני הסטודיו; מצב ההצעה הישן אינו מצב ההרשמה הנוכחי'}
             recent.append({**saved, **{k:local.get(k) for k in ('schedule_id','category_name','date','start_time')}})
     recent.sort(key=lambda item:item.get('at', ''), reverse=True)
+    from .upstream_health import view as upstream_view
+    upstream = await upstream_view(engine)
     channels = engine.notifier._eligible('standby')
     return {'studio_id': engine.syncer.box_id, 'server_now': now().isoformat(),
         'timezone': engine.settings.timezone, 'poll_interval_seconds': 60,
         'poll': await engine.store.get_meta('standby_poll:' + account),
         'waiting': rows, 'recent_decisions':recent[:20], 'channels': channels, 'notices': notices,
-        'upstream_notifications_enabled': bool(engine.settings.upstream_notifications_enabled)}
+        'upstream_notifications_enabled': bool(engine.settings.upstream_notifications_enabled),
+        'upstream_sources':upstream}

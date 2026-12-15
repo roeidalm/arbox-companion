@@ -2728,7 +2728,7 @@ class RulesEngine:
     # ------------------------------------------------------ studio messages
 
     async def studio_messages_tick(self) -> None:
-        """Hourly: announce new studio messages (feed.boxMessage).
+        """Every five minutes: announce new studio messages (feed.boxMessage).
 
         The studio uses these to say things that matter (schedule changes,
         events); nobody opens the feed unprompted. Dedupe by message id in
@@ -2737,10 +2737,12 @@ class RulesEngine:
         try:
             feed = await self.client.feed()
         except ArboxError as err:
-            _LOGGER.warning("Studio message check failed: %s", err)
-            await self.store.log_event(
-                "warn", "studio", "בדיקת הודעות מהסטודיו נכשלה", str(err))
+            from .upstream_health import record
+            _LOGGER.info("Studio feed unavailable (status %s)", err.status)
+            await record(self, 'feed', err)
             return
+        from .upstream_health import record
+        await record(self, 'feed')
         # the same call already carries the activity counters
         results = (feed.get("scheduleUserStatus") or {}).get("results") or {}
         if results:
@@ -2751,7 +2753,7 @@ class RulesEngine:
             })
         msgs = feed.get("boxMessage") or []
         # archive before deciding what is new: the feed drops old ones, and
-        # this hourly pass is the only chance to keep them
+        # this pass is the only chance to keep them
         await self.store.save_box_messages(msgs)
         seen: list | None = await self.store.get_meta("seen_box_messages")
         if seen is None:

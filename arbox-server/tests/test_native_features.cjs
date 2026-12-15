@@ -371,3 +371,17 @@ test('friend management separates incoming, outgoing and accepted relations and 
   assert.deepEqual(JSON.parse(calls[1].options.body),{action:'approveFriend'});
   assert.equal(calls[2].path,'/api/community/friends');
 });
+
+test('diagnostics distinguishes an unavailable feed from a healthy independent inbox without hiding coverage limits', async () => {
+  const doc=document(),host=new Element('section');
+  mount({document:doc,host,getStudio:()=>10,request:async()=>({studio_id:10,timezone:'Asia/Jerusalem',
+    channels:['discord'],upstream_notifications_enabled:true,waiting:[],notices:[],upstream_sources:{
+      feed:{state:'failed',checked_at:'2026-12-15T12:00:00+00:00',error:'שגיאת שרת אצל Arbox',status_code:500,failures:3},
+      inbox:{state:'ok',checked_at:'2026-12-15T12:00:00+00:00'}}})});
+  await host.children[2].children[4].onclick();
+  const nodes=descend(doc.body);
+  assert.ok(nodes.some(n=>n.textContent==='פיד ההודעות של Arbox'));
+  assert.ok(nodes.some(n=>n.textContent.includes('HTTP 500')));
+  assert.ok(nodes.some(n=>n.textContent==='מרכז ההתראות של Arbox'));
+  assert.ok(nodes.some(n=>n.textContent.includes('בפיד בלבד עשויות להתעכב')));
+});

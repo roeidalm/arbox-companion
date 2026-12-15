@@ -182,8 +182,10 @@ def test_profile_friend_connection_derives_direction_from_the_current_account():
 def test_community_routes_are_keyed_and_use_the_selected_studio(client, booking, monkeypatch):
     api = booking.state.client
     monkeypatch.setattr(api, 'search_friends', AsyncMock(return_value=[{'id': 42, 'full_name': 'Test'}]))
+    monkeypatch.setattr(api, 'friend_connections', AsyncMock(return_value=[]))
+    monkeypatch.setattr(api, 'friend_relations', AsyncMock(return_value=[{'id':42,'full_name':'Test','our_relation':None}]))
     monkeypatch.setattr(api, 'friend_action', AsyncMock(return_value={'data': {'status': 0}}))
-    monkeypatch.setattr(api, 'notification_center', AsyncMock(return_value={'friendRequest': [{'id': 4}]}))
+    monkeypatch.setattr(api, 'notification_center', AsyncMock(return_value={'data': []}))
     monkeypatch.setattr(api, 'shop', AsyncMock(return_value={'session': [{'id': 8, 'name': 'Card', 'price': 100}]}))
     monkeypatch.setattr(api, 'studio_locations', AsyncMock(return_value=[]))
     for path in ('friends', 'notifications', 'shop'):
@@ -204,6 +206,8 @@ def test_friend_list_uses_selected_client_not_sanitized_discovery_profile(client
     monkeypatch.setattr(api, 'friend_connections', AsyncMock(return_value=[
         {'status': 1, 'user': {'id': 42, 'full_name': 'Test friend'}}]))
     monkeypatch.setattr(api, 'profile', AsyncMock(return_value={'users_boxes': []}))
+    monkeypatch.setattr(api, 'notification_center', AsyncMock(return_value={'data':[]}))
+    monkeypatch.setattr(api, 'friend_relations', AsyncMock(return_value=[{'id':42,'full_name':'Test friend','our_relation':{'status':1}}]))
     result = client.get('/api/community/friends', headers=booking.headers)
     assert result.status_code == 200
     assert result.json()['friends'][0]['id'] == 42

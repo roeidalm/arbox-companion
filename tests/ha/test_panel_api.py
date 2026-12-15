@@ -52,7 +52,8 @@ class PanelTests(unittest.IsolatedAsyncioTestCase):
                 {'data': {'membership_id': 42, 'title': 'Invoice', 'content_base64': 'encoded'}}))
 
     async def test_invoice_preferences_and_cleanup_are_fixed_scoped_actions(self):
-        actions=[('receipt_policy','PUT','/community/receipts/policy',{'auto_save':True},{'auto_save':True}),
+        actions=[('friend_preferences','PUT','/community/friends/preferences',{'notify_shared_classes':False},{'notify_shared_classes':False}),
+                 ('receipt_policy','PUT','/community/receipts/policy',{'auto_save':True},{'auto_save':True}),
                  ('receipt_refresh','POST','/community/receipts/refresh',{},{}),
                  ('receipt_source','POST','/community/receipts/source',{'source_id':'a'*32,'action':'download_only'},{'source_id':'a'*32,'action':'download_only'}),
                  ('receipt_delete','DELETE','/community/receipts/7',{'receipt_id':7},{}),

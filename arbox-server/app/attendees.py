@@ -57,6 +57,10 @@ def roster(session: dict) -> dict:
                             if isinstance(part, str) and part.strip() and part != "None")
         if name.strip():
             person = {"name": name.strip()}
+            # booked_users.id is a person id; schedule_user.id is a booking id.
+            uid = user.get('id') if 'booked_users' in session else user.get('user_fk')
+            if type(uid) is int and uid > 0 and user.get('is_user') is not False:
+                person['user_id'] = uid
             image = avatar_url(user.get("image"))
             if image:
                 person["image_url"] = image

@@ -126,3 +126,24 @@ test('HA can mount in a shadow root and destroy the roster while a request is pe
   pendingRead.resolve(result()); await opening;
   assert.equal(dialog.children[3].children.length, 0);
 });
+
+test('roster friendship actions use exact person id, confirmation and current studio', async () => {
+  const doc={body:new Element('body'),createElement:tag=>new Element(tag)};let studio=10,allow=false,calls=[];
+  const ui=create({document:doc,getStudio:()=>studio,canWrite:()=>true,confirm:()=>allow,
+    request:async()=>result({attendees:[{user_id:42,name:'Friend',friendship:{status:'none',actions:['addFriend']}}]}),
+    friendAction:async(...args)=>{calls.push(args);return {studio_id:10};}});
+  await ui.open({schedule_id:42},10,'Class');
+  const nodes=n=>[n,...(n.children||[]).filter(c=>typeof c==='object').flatMap(nodes)];
+  let add=nodes(doc.body).find(n=>n.textContent==='הוספת חבר');
+  await add.onclick();assert.equal(calls.length,0);
+  allow=true;await add.onclick();assert.deepEqual(calls,[[42,'addFriend',10]]);
+  add=nodes(doc.body).find(n=>n.textContent==='הוספת חבר');studio=11;
+  await add.onclick();assert.equal(calls.length,1);
+});
+
+test('friend badges distinguish an invitation from a shared booked class and do not match names', () => {
+  const {friendLabel}=require('../frontend/attendees.js');
+  assert.equal(friendLabel({}), '');
+  assert.match(friendLabel({user_booked:null,friends:{count:1,people:[{name:'Friend'}]}}),/אינך רשום/);
+  assert.match(friendLabel({user_booked:77,friends:{count:2,people:[{name:'A'},{name:'B'}]}}),/מתאמנים איתך.*A, B/);
+});

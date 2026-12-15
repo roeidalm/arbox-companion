@@ -385,6 +385,16 @@ class ArboxClient:
             raise ArboxError("Unexpected friend list response")
         return rows
 
+    async def friend_relations(self, user_ids: list[int]) -> list[dict]:
+        """Read-only roster relationship lookup used by Moveom's attendee list."""
+        if not user_ids:
+            return []
+        result = await self._request('POST', '/api/v2/friendConnection/schedule', {'users_ids':user_ids})
+        rows = result.get('data') if isinstance(result, dict) else None
+        if not isinstance(rows, list) or any(not isinstance(r,dict) or 'our_relation' not in r or type(r.get('id')) is not int or r['id'] not in user_ids for r in rows):
+            raise ArboxError('Unexpected relationship response')
+        return rows
+
     async def friend_action(self, user_id: int, action: str) -> dict:
         return await self._request("POST", "/api/v2/friendConnection", {
             "id": user_id, "action": action, "profile": False,

@@ -3,7 +3,7 @@
   if (typeof module === 'object' && module.exports) module.exports = factory();
   else root.Attendees = factory();
 })(typeof globalThis !== 'undefined' ? globalThis : this, function () {
-  function create({document, request, getStudio, mount = document.body}) {
+  function create({document, request, getStudio, friendAction, canWrite = () => false, confirm, mount = document.body}) {
     const element = (tag, className, text) => {
       const el = document.createElement(tag);
       if (className) el.className = className;
@@ -67,6 +67,29 @@
         avatar.append(img);
       }
       row.append(avatar, element('span', 'attendees-name', person.name));
+      const relation = person.friendship;
+      if (relation?.status === 'friends' || relation?.status === 'sent')
+        row.append(element('span','attendees-friend-state',relation.status === 'friends' ? '✓ חבר/ה' : 'בקשה נשלחה'));
+      const action = relation?.actions?.includes('approveFriend') ? 'approveFriend' : relation?.actions?.includes('addFriend') ? 'addFriend' : null;
+      if (action && person.user_id && canWrite() && friendAction) {
+        const label = action === 'approveFriend' ? 'אישור חברות' : 'הוספת חבר';
+        const add = element('button','attendees-add-friend',label); add.type='button';
+        add.setAttribute('aria-label',`${label} · ${person.name}`);
+        add.onclick = async () => {
+          const active = context, token = generation;
+          if (!dialog.open || active?.studio !== getStudio() || !canWrite() || add.disabled || !confirm?.(`${label} · ${person.name}?`)) return;
+          add.disabled=true;
+          try {
+            const result = await friendAction(person.user_id,action,active.studio);
+            if (!dialog.open || active !== context || token !== generation || active.studio !== getStudio()) return;
+            if(result.studio_id !== active.studio) throw Error('הסטודיו השתנה');
+            await load();
+          } catch(error) {
+            if (dialog.open && active === context && token === generation && active.studio === getStudio()) {status.textContent=error.message+' · רעננו לפני ניסיון נוסף';retry.hidden=false;}
+          }
+        };
+        row.append(add);
+      }
       return row;
     }
     head.append(title, closeButton); dialog.append(head, subtitle, status, list, retry);
@@ -113,6 +136,7 @@
           Number.isInteger(data.registered) && data.registered !== count
             ? `מוצגים ${count} שמות · ${data.registered} נרשמים בסך הכול`
             : `${count} נרשמים`;
+        if (data.friendship_unavailable) status.textContent += ' · לא ניתן לבדוק חברות כרגע';
         for (const person of data.attendees) list.append(attendee(person));
       } catch (error) {
         if (!current() || error.name === 'AbortError') return;
@@ -128,5 +152,11 @@
     }
     return {open, close, destroy() { close(); dialog.remove(); photoDialog.remove(); }};
   }
-  return {create};
+  function friendLabel(session) {
+    const data=session?.friends;
+    if (!Number.isInteger(data?.count) || data.count <= 0) return '';
+    const names=(data.people || []).map(p=>p.name).filter(Boolean).join(', ');
+    return `👥 ${data.count === 1 ? 'חבר/ה' : data.count+' חברים'} ${session.user_booked != null ? 'מתאמנים איתך' : 'באימון · אינך רשום/ה'}${names ? ' · '+names : ''}`;
+  }
+  return {create,friendLabel};
 });

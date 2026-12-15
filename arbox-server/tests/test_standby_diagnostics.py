@@ -29,8 +29,9 @@ def test_preview_is_hypothetical_and_obeys_exact_cutoff_and_studio_timezone():
     assert 'start_at' not in policy.preview(engine,{'date':'2026-03-27','start_time':'02:30'},policy.DEFAULT)
 
 
-async def test_diagnostics_records_real_poll_failure_waiting_and_manual_decision_without_writes(offer_engine):
+async def test_diagnostics_records_real_poll_failure_waiting_and_manual_decision_without_writes(offer_engine, monkeypatch):
     e = offer_engine
+    monkeypatch.setattr('app.standby_diagnostics.now', policy.now)
     e.notifier._eligible = Mock(return_value=['discord'])
     await e.standby_watch_tick()
     result = await view(e)

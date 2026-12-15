@@ -2779,6 +2779,14 @@ class RulesEngine:
         from .native_features import forward_notifications
         await forward_notifications(self)
 
+    async def friends_tick(self) -> None:
+        from .friends import refresh
+        async with self._tick_lock:
+            # Social polling must not hold the booking lock through a slow
+            # provider response. Reads may time out without retrying a write.
+            async with asyncio.timeout(8):
+                await refresh(self)
+
     async def invoice_tick(self) -> None:
         from .invoice_sync import policy, sync
         if (await policy(self))['auto_save']:

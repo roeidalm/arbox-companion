@@ -1,14 +1,14 @@
 import { feedbackTemplate, mountFeedback } from "./feedback-form.js?v=3.5.4";
-import {renderCalendar, calendarRange, calendarSignature} from './panel-calendar.js?v=3.4.1';
+import {renderCalendar, calendarRange, calendarSignature} from './panel-calendar.js?v=3.4.2';
 import {renderJournal, journalSignature} from './panel-journal.js?v=3.4.0';
 import {policySummary, policyEditor} from './membership-policy.js?v=3';
 import {quotaSummary, quotaRow, membershipDisclosure} from './membership-ui.js?v=2';
 import {membershipChoice} from './membership-choice.js?v=2';
 import {calendarLinks} from './session-calendar.js?v=1';
 import {filterPicker, workoutSummary} from './filter-picker.js?v=2';
-import './attendees.js?v=4';
+import './attendees.js?v=5';
 import './cancel-confirmation.js?v=1';
-import './native-features.js?v=10';
+import './native-features.js?v=11';
 
 const TABS = [
   ["overview", "◈", "סקירה"],
@@ -266,13 +266,15 @@ export class ArboxAppPanel extends HTMLElement {
     const membershipCSS = node('link'); membershipCSS.rel = 'stylesheet';
     membershipCSS.href = new URL('./membership-ui.css?v=4', import.meta.url).href;
     const attendeesCSS = node('link'); attendeesCSS.rel = 'stylesheet';
-    attendeesCSS.href = new URL('./attendees.css?v=2', import.meta.url).href;
+    attendeesCSS.href = new URL('./attendees.css?v=3', import.meta.url).href;
     const nativeCSS = node('link'); nativeCSS.rel = 'stylesheet';
     nativeCSS.href = new URL('./native-features.css?v=4', import.meta.url).href;
     this._attendees?.destroy();
     this.shadowRoot.replaceChildren(css, membershipCSS, attendeesCSS, nativeCSS, this._shell);
     this._attendees = globalThis.Attendees.create({document, mount: this.shadowRoot,
       getStudio: () => this.context().studio_id,
+      canWrite: () => this.canWrite(), confirm: message => globalThis.confirm(message),
+      friendAction: (id,action,studio) => this.nativeRequest(`/api/community/friends/${id}`,studio,{method:'POST',body:JSON.stringify({action})}),
       request: (id, studio) => this.readAttendees(id, studio),
     });
   }
@@ -601,6 +603,8 @@ export class ArboxAppPanel extends HTMLElement {
       node("strong", s.category_name || "אימון"),
       node("span", s.coach_name || ""),
     );
+    const friendText = globalThis.Attendees.friendLabel(s);
+    if (friendText && this._tab !== 'journal') info.append(node('small',friendText,'friends-class-badge'+(s.user_booked == null ? ' friends-class-invitation' : '')));
     const [label, cls] = sessionStatus(s);
     if (this._tab !== "journal" && cls) card.classList.add(`state-${cls}`);
     if (this._tab !== "journal" && ["planned", "automatic"].includes(cls) && s.registration_note)
@@ -725,15 +729,16 @@ export class ArboxAppPanel extends HTMLElement {
   quota() {
     const wrap = node('section', null, 'quota-card quota-compact');
     wrap.append(quotaSummary(this._data.summary?.quota, () => this.navigate('studio'), () => this.openPassShop()));
+    wrap.append(button('חברים ובקשות חברות',()=>this.openPassShop(true)));
     return wrap;
   }
-  openPassShop() {
+  openPassShop(friends = false) {
     this._nativeFeatures?.close();
     this._nativeFeatures = globalThis.ArboxNative.mount({document, mount:this.shadowRoot,
       getStudio:()=>this.context().studio_id, canWrite:()=>this.canWrite(),
       request:(path,studio,options)=>this.nativeRequest(path,studio,options),
       confirm:message=>globalThis.confirm(message), toast:message=>this.toast(message)});
-    return this._nativeFeatures.openShop();
+    return friends ? this._nativeFeatures.openFriends() : this._nativeFeatures.openShop();
   }
   keepInline(editor) {
     this._inlineEditor = editor;
@@ -1195,6 +1200,8 @@ export class ArboxAppPanel extends HTMLElement {
       if (entry !== this._entry.entry_id || studio !== this.context().studio_id || result.context?.studio_id !== studio) throw Error('החיבור השתנה. פתחו את החלון מחדש');
       return result.data;
     }
+    if (url.pathname === '/api/community/friends/preferences' && options.method === 'PUT')
+      return this.act('friend_preferences',JSON.parse(options.body),this.context(),{close:false});
     if (url.pathname === '/api/standby-policy') {
       if (options.method === 'PUT')
         return this.act('standby_policy_save', JSON.parse(options.body), this.context(), {close: false});

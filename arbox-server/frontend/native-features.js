@@ -583,6 +583,25 @@
         return;
       }
       let sequence = 0;
+      const preference = element(document, 'input'); preference.type = 'checkbox';
+      preference.setAttribute('aria-label','התראה כשחבר מצטרף לאימון שלי');
+      preference.disabled = !canWrite();
+      preference.onchange = async () => {
+        if (!current() || !canWrite() || preference.disabled) return;
+        const selected = preference.checked; preference.disabled = true;
+        try {
+          const result = await request('/api/community/friends/preferences',studio,{method:'PUT',body:JSON.stringify({notify_shared_classes:selected})});
+          if (!current()) return;
+          if (result.studio_id !== studio) throw Error('הסטודיו השתנה');
+          preference.checked = result.preferences.notify_shared_classes;
+          status.textContent = selected ? 'התראות על אימון משותף פעילות' : 'התראות על אימון משותף כבויות';
+        } catch (error) {if(current()){preference.checked=!selected;status.textContent=error.message;}}
+        finally {if(current())preference.disabled=!canWrite();}
+      };
+      if (kind === 'friends') {
+        const label=element(document,'label');label.append(preference,' התראה כשחבר מצטרף לאימון שאני רשום אליו');
+        dialog.append(label,element(document,'p','החברים שייכים לחשבון באפליקציית הסטודיו שנבחרה. נוכחות חברים נבדקת כל 3 דקות; התראות נשלחות לערוצים הפעילים של הודעות מהסטודיו.','hint'));
+      }
       const load = async (query = '') => {
         const version = ++sequence; status.textContent = 'טוען…'; content.replaceChildren();
         try {
@@ -590,7 +609,14 @@
           if (!current() || version !== sequence) return;
           if (response.studio_id !== studio) throw Error('הסטודיו השתנה. פתחו את החלון מחדש');
           const rows = response[kind] || [];
-          status.textContent = rows.length ? '' : 'אין פריטים להצגה';
+          if (kind === 'friends') preference.checked = response.preferences?.notify_shared_classes !== false;
+          status.textContent = rows.length ? '' : kind === 'friends' ? (query ? 'לא נמצאו מתאמנים בשם הזה' : 'אין עדיין חברים או בקשות. אפשר לחפש חבר חדש לפי שם.') : 'אין פריטים להצגה';
+          const groups = {};
+          if (kind === 'friends' && !query) for(const [key,title] of [['received','בקשות שהתקבלו'],['sent','בקשות שנשלחו'],['friends','החברים שלי']]) {
+            const group=element(document,'section');group.setAttribute('aria-label',title);
+            group.append(element(document,'h3',`${title} · ${rows.filter(r=>r.status===key).length}`));
+            content.append(group);groups[key]=group;
+          }
           for (const row of rows) {
             const item = element(document, 'article', undefined, 'native-item');
             item.append(element(document, 'strong', row.name || row.title || 'עדכון'));
@@ -605,7 +631,7 @@
                   try {
                     await request(`/api/community/friends/${row.id}`, studio, {method: 'POST', body: JSON.stringify({action})});
                     if (!current()) return;
-                    toast('הפעולה אושרה ב־Arbox'); await load(query);
+                    toast?.('הפעולה אושרה ב־Arbox'); await load(query);
                   } catch (error) { if (current()) status.textContent = error.message + ' · רעננו את הרשימה לפני ניסיון נוסף'; }
                 };
                 item.append(button);
@@ -614,7 +640,7 @@
               item.append(element(document, 'p', row.message || ''), element(document, 'small', row.created_at || '', 'hint'));
               if (typeof row.has_read === 'boolean') item.append(element(document, 'small', row.has_read ? 'נקראה' : 'טרם נקראה', 'native-read-state'));
             }
-            content.append(item);
+            (groups[row.status] || content).append(item);
           }
         } catch (error) { if (current() && version === sequence) status.textContent = error.message; }
       };
@@ -624,7 +650,7 @@
         const search = element(document, 'button', 'חיפוש'); search.type = 'submit';
         const all = element(document, 'button', 'החברים שלי'); all.type = 'button'; all.onclick = () => {input.value = ''; load();};
         form.onsubmit = event => {event.preventDefault(); const text = input.value.trim(); if (text.length >= 2) load(text); else status.textContent = 'הקלידו לפחות שני תווים';};
-        form.append(input, search, all); dialog.append(form);
+        form.append(input, search, all); dialog.append(element(document,'h3','הוספת חבר חדש'), form);
       }
       if (kind === 'notifications') dialog.append(element(document, 'p', 'מרכז העדכונים של Arbox. זהו רענון מהשרת; התראות לטלפון נשלחות דרך הערוצים שהגדרת.', 'hint'));
       const refresh = element(document, 'button', 'רענון'); refresh.onclick = () => load();
@@ -637,6 +663,7 @@
     }
     return {close: () => currentDialog?.close(), isOpen: () => currentDialog?.open === true,
       openShop: () => open('shop'),
+      openFriends: () => open('friends'),
       openPolicy: session => open('policy', session)};
   }
   function openStandbyPolicy(options) {

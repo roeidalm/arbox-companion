@@ -47,3 +47,8 @@ button.attendees-avatar:focus-visible { outline: 2px solid var(--accent); outlin
     border-radius: 18px 18px 0 0; padding: 16px 20px max(20px, env(safe-area-inset-bottom)); }
   .cap .attendees-trigger { min-height: 44px; }
 }
+
+.friends-class-badge {display:block;margin-block:6px;padding:5px 8px;border-radius:8px;background:color-mix(in srgb,#298765 12%,transparent);color:inherit;font-size:.85em;line-height:1.5;overflow-wrap:anywhere;}
+.friends-class-invitation {border-inline-start:3px solid #9b72db;background:color-mix(in srgb,#9b72db 13%,transparent);}
+.attendees-add-friend {margin-inline-start:auto;white-space:nowrap;font:inherit;padding:6px 10px;border-radius:8px;cursor:pointer;}
+.attendees-friend-state {margin-inline-start:auto;font-size:.85em;}

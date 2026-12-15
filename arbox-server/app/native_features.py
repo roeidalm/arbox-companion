@@ -276,10 +276,15 @@ def friend(row, *, existing=False, current_user_id=None):
                 mine = sender == current_user_id
             else:
                 status = None  # A pending relation without its direction has no safe action.
+    if type(status) is not int:
+        status = None
     actions = (["removeFriend"] if status == 1 else
                ["abortFriendRequest"] if status == 0 and mine else
                ["approveFriend"] if status == 0 else ["addFriend"] if relation is None and not existing else [])
-    return {"id": user["id"], "name": text(user.get("full_name"), "מתאמן/ת"),
+    name = user.get('full_name') or ' '.join(v for v in (user.get('first_name'), user.get('last_name') or user.get('last_name_shorten')) if isinstance(v, str) and v.strip())
+    if user.get('is_user') is False:
+        actions = []
+    return {"id": user["id"], "name": text(name, "מתאמן/ת"),
             "image_url": avatar_url(user.get("image")), "actions": actions,
             "status": "friends" if status == 1 else "sent" if status == 0 and mine else
                       "received" if status == 0 else "none"}
@@ -293,14 +298,36 @@ async def friends(request: Request, query: str = Query("", max_length=100),
     if query and len(query) < 2:
         raise HTTPException(422, "הקלידו לפחות שני תווים")
     try:
-        rows = (await s.client.search_friends(query) if query else
-                await s.client.friend_connections())
+        from .friends import catalog, preference
+        known = await catalog(s.rules_engine, fresh=True)
+        rows = await s.client.search_friends(query) if query else []
         if not isinstance(rows, list):
             raise ArboxError("Unexpected friend list")
+        items = list(known.values()) if not query else []
+        if query:
+            rows = await s.client.friend_relations([r['id'] for r in rows if isinstance(r,dict) and type(r.get('id')) is int and r['id'] > 0][:100])
+        for row in rows:
+            item = friend(row, current_user_id=s.client.user_id) if isinstance(row, dict) else None
+            if item and item['id'] != s.client.user_id:
+                items.append(known.get(item['id'], item))
     except ArboxError:
         raise HTTPException(502, "רשימת החברים אינה זמינה כרגע")
-    return {"studio_id": s.syncer.box_id, "friends": [item for row in rows
-            if isinstance(row, dict) and (item := friend(row, existing=not query, current_user_id=s.client.user_id))]}
+    response = {"studio_id": s.syncer.box_id, "friends": list({r['id']:r for r in items}.values()),
+                "preferences": await preference(s.rules_engine), "poll_minutes": 3}
+    return response
+
+
+class FriendPreferences(BaseModel):
+    notify_shared_classes: bool = Field(strict=True)
+
+
+@router.put('/community/friends/preferences')
+async def friend_preferences(body: FriendPreferences, request: Request, x_api_key: str | None = Header(None)):
+    from .standby_policy import scope
+    s = state_for(request, x_api_key)
+    await s.store.set_meta('friend_policy:' + scope(s.rules_engine), body.model_dump())
+    return {'studio_id':s.syncer.box_id, 'preferences':body.model_dump()}
+
 
 
 class FriendBody(BaseModel):
@@ -314,11 +341,31 @@ async def change_friend(user_id: int, body: FriendBody, request: Request,
     if user_id <= 0 or user_id == s.client.user_id:
         raise HTTPException(422, "יש לבחור חבר אחר")
     try:
+        relations = await s.client.friend_relations([user_id])
+        target = next((friend(r, current_user_id=s.client.user_id) for r in relations if r.get('id') == user_id), None)
+        if not target or body.action not in target['actions']:
+            raise HTTPException(409, 'מצב החברות השתנה. רעננו את הרשימה לפני הפעולה')
+        # Retain the target before a possibly uncertain write. Subsequent reads
+        # resolve its real status; they never retry the request automatically.
+        if body.action in ('addFriend','approveFriend'):
+            from .standby_policy import scope
+            target_key = 'friend_targets:' + scope(s.rules_engine)
+            targets = set(await s.store.get_meta(target_key) or [])
+            await s.store.set_meta(target_key, sorted(targets | {user_id}))
         result = await s.client.friend_action(user_id, body.action)
     except ArboxError:
         raise HTTPException(502, "הפעולה לא אושרה. רעננו את הרשימה לפני ניסיון נוסף")
     if not isinstance(result, dict) or result.get("error") or result.get("data") is None:
         raise HTTPException(502, "Arbox לא אישר את הפעולה")
+    from .standby_policy import scope
+    targets_key = 'friend_targets:' + scope(s.rules_engine)
+    targets = set(await s.store.get_meta(targets_key) or [])
+    if body.action in ('addFriend','approveFriend'):
+        targets.add(user_id)
+    else:
+        targets.discard(user_id)
+    await s.store.set_meta(targets_key, sorted(targets))
+    s.rules_engine._friend_catalog = {}
     return {"ok": True, "studio_id": s.syncer.box_id}
 
 

@@ -1,5 +1,5 @@
 import { feedbackTemplate, mountFeedback } from "./feedback-form.js?v=3.5.4";
-import {renderCalendar, calendarRange, calendarSignature} from './panel-calendar.js?v=3.4.3';
+import {renderCalendar, calendarRange, calendarSignature} from './panel-calendar.js?v=3.4.4';
 import {renderJournal, journalSignature} from './panel-journal.js?v=3.4.0';
 import {policySummary, policyEditor} from './membership-policy.js?v=3';
 import {quotaSummary, quotaRow, membershipDisclosure} from './membership-ui.js?v=2';
@@ -80,6 +80,7 @@ export function sessionStatus(s) {
     return [STATUS[s.status] || s.status, hasFeedback(s) ? "reviewed" : ""];
   if (s.user_booked != null) return ["✓ מוזמן" + (s.entry_cost === 0 ? ' · ללא ניקוב' : ''), "booked"];
   if (s.user_in_standby != null) return [globalThis.ArboxNative.waitlistLabel(s.stand_by_position), "waiting"];
+  if (s.automation_skipped && s.planning?.state === 'uncertain') return ['⏭ דולג הפעם · ניסיון קודם בבירור', 'skipped'];
   if (s.planning && !['ready', 'free_pending'].includes(s.planning.state)) return ["⚠ דורש בדיקה", "warning"];
   if (s.watched) return ["⏳ מתוזמן", "planned"];
   if (s.automation_skipped) return ["⏭ דולג הפעם", "skipped"];
@@ -725,7 +726,10 @@ export class ArboxAppPanel extends HTMLElement {
     const inspect = () => this.openSession(s, inlineHost);
     if (this.canWrite()) {
       if (s.user_booked != null || s.user_in_standby != null) actions.append(button(s.user_booked != null ? 'ביטול הרשמה' : 'יציאה מההמתנה', inspect, 'danger'));
-      else if (planning?.state === 'uncertain') actions.append(button('בדיקת מצב ההזמנה', inspect));
+      else if (planning?.state === 'uncertain') {
+        actions.append(button('בדיקת מצב ההזמנה', inspect));
+        if (s.planning_source === 'autobook' || s.autobook_match) actions.append(this.actionButton(s.automation_skipped ? 'החזרת המועד' : 'דילוג על המועד', s.automation_skipped ? 'restore' : 'skip', {schedule_id:s.schedule_id}, context));
+      }
       else {
         if (s.watched) actions.append(this.actionButton('ביטול תזמון', 'unwatch', {schedule_id:s.schedule_id}, context));
         else if (s.automation_skipped) actions.append(this.actionButton('החזרת המועד', 'restore', {schedule_id:s.schedule_id}, context));
@@ -1495,9 +1499,11 @@ export class ArboxAppPanel extends HTMLElement {
         return;
       }
       if (planning.state === 'uncertain') {
-        body.append(button('בדיקת מצב ההזמנה', () => this.act('planning_reconcile', {schedule_id:s.schedule_id}, context)),
-          button('בדקתי בארבוקס: האימון לא מוזמן', () => this.confirm('לחדש את התכנון? יש לאשר רק אחרי שבדקתם בארבוקס שאין הרשמה או המתנה לאימון.',
+        body.append(node('p', 'זהו בירור של ניסיון הרשמה קודם. אין צורך באישור מנוי נוסף.', 'muted'),
+          button('בדיקת מצב ההזמנה', () => this.act('planning_reconcile', {schedule_id:s.schedule_id}, context)),
+          button('בדקתי בארבוקס: שחרור הבירור', () => this.confirm((s.automation_skipped ? 'לשחרר את הבירור? הדילוג החד־פעמי יישמר.' : 'לשחרר את הבירור ולחדש את התכנון?') + ' יש לאשר רק אחרי שבדקתם בארבוקס שאין הרשמה או המתנה לאימון.',
             () => this.act('planning_reconcile', {schedule_id:s.schedule_id, confirm_not_booked:true}, context))));
+        if (s.planning_source === 'autobook' || s.autobook_match) body.append(this.actionButton(s.automation_skipped ? 'החזרת המועד' : 'דלג על האימון הזה בלבד', s.automation_skipped ? 'restore' : 'skip', {schedule_id:s.schedule_id}, context));
         return;
       }
     }

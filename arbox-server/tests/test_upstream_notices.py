@@ -103,7 +103,8 @@ async def test_standby_watch_refreshes_far_waiting_class_and_announces_real_prom
 
 
 async def test_pending_offer_is_not_misreported_as_a_booking(engine):
-    raw = {'id': 701, 'box_fk': 10, 'date': date.today().isoformat(), 'time': '18:00',
+    # Keep the class in the future even when the suite runs after 18:00.
+    raw = {'id': 701, 'box_fk': 10, 'date': (date.today() + timedelta(days=1)).isoformat(), 'time': '18:00',
            'box_categories': {'id': 3, 'name': 'Movement'}, 'user_in_standby': 99}
     await engine.store.upsert_sessions([raw])
     engine.syncer.refresh_selected.return_value = {701}

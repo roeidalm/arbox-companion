@@ -2010,6 +2010,10 @@ async def reconcile_uncertain_booking(request: Request, schedule_id: int, body: 
                 note = 'ההרשמה נמצאה'
             elif resolved:
                 note = 'הבדיקה הושלמה — לא נמצאה הרשמה או חיוב, והשריון במכסה שוחרר'
+            elif schedule_id in await s.store.automation_skip_ids():
+                note = 'הבירור שוחרר. הדילוג החד־פעמי נשמר; לא תבוצע הרשמה אוטומטית למועד הזה'
+            elif current.get('booking_option') == 'insertStandby':
+                note = 'הבירור שוחרר. השיעור מלא; לא תישלח הרשמה רגילה כל עוד הוא מלא. אין צורך באישור מנוי נוסף'
             else:
                 note = 'ההשהיה הוסרה. התכנון ייבדק שוב לפי ההתאמה והמכסה'
             return {'ok': True, 'quota_note': note}

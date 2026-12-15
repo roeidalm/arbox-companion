@@ -83,6 +83,10 @@ class PlanningActions:
 
     async def actions(self, context):
         session = await self.e.store.get_session(context['schedule_id'])
+        pending = await self.e.store.get_meta(self.e.membership_policy.key(0) + ':uncertain') or {}
+        if str(context['schedule_id']) in pending:
+            return [[await self.button('פרטי הבירור', 'uncertain_info', context),
+                     await self.button('דילוג על האימון הזה', 'skip_once', context)]]
         if session and await self.e.store.intent_change(session):
             return [[await self.button('אישור האימון המעודכן', 'keep_change', context),
                      await self.button('ביטול התכנון הזה', 'drop_change', context)]]
@@ -96,6 +100,9 @@ class PlanningActions:
         """The same guarded choices in the web app, HA and notifications."""
         from .rules import date, datetime
         async with self.e._tick_lock:
+            pending = await self.e.store.get_meta(self.e.membership_policy.key(0) + ':uncertain') or {}
+            if str(schedule_id) in pending:
+                raise ValueError('תוצאת ניסיון ההרשמה בבירור. יש לבדוק את מצב ההזמנה ב׳שלי׳; אין צורך באישור מנוי נוסף')
             if refresh:
                 await self.e.refresh_membership_inventory()
             session = await self.e.store.get_session(schedule_id)
@@ -207,6 +214,21 @@ class PlanningActions:
             if plan.get('membership_user_id') != c.get('selected'):
                 return self.reply(c, 'בחירת המנוי כבר השתנתה. פתחו את התכנון המעודכן.')
             op = c['operation']
+            pending = await self.e.store.get_meta(self.e.membership_policy.key(0) + ':uncertain') or {}
+            if str(session['schedule_id']) in pending:
+                await self.e.store.take_prompt(cid)
+                if op == 'skip_once':
+                    # Stop future intent without erasing a possible upstream
+                    # write or its conservative quota hold.
+                    await self.e.store.set_automation_skip(session['schedule_id'], True)
+                    await self.e.store.unwatch(session['schedule_id'])
+                    await self.e.store.answer_batch(c.get('group'))
+                    await self.e.reconcile_planned_quota()
+                    await self.e.schedule_openings()
+                    return self.reply(c, '✓ דילוג חד־פעמי נשמר. האוטומציה לשאר האימונים נשארת פעילה.\nניסיון ההרשמה הקודם נשאר בבירור; הרשמה קיימת לא בוטלה.')
+                return self.reply(c, 'תוצאת ניסיון ההרשמה עדיין בבירור. אין צורך באישור מנוי נוסף.\nאפשר לבדוק את מצב ההזמנה ב׳שלי׳ או לדלג על האימון הזה.', await self.actions(c))
+            if op in ('uncertain_info', 'skip_once'):
+                return self.reply(c, 'הבירור כבר הסתיים. פתחו את מצב האימון המעודכן.')
             if op in ('keep_change', 'drop_change'):
                 if not await self.e.store.intent_change(session):
                     return self.reply(c, 'השינוי כבר טופל. לא בוצע שינוי נוסף.')
@@ -290,8 +312,13 @@ class PlanningActions:
                       and category not in policy.get('denied_category_ids', [])
                       and policy.get('quota_known'))
         if not compatible and not manual:
+            reason = policy.get('reason') or 'נדרשת השלמת אימות המנוי'
+            if category in policy.get('denied_category_ids', []):
+                reason = 'Arbox דחה את סוג השיעור עבור המנוי'
+            elif policy.get('categories_known') and category not in set(policy.get('category_ids', [])) | set(policy.get('booked_category_ids', [])) | set(policy.get('preflight_category_ids', [])):
+                reason = 'לא כולל את סוג השיעור'
             return {'member': member, 'policy': policy, 'available': False,
-                    'reason': 'לא כולל את סוג השיעור' if policy.get('categories_known') else policy.get('reason') or 'נדרשת השלמה'}
+                    'reason': reason}
         proposed = dict(policy)
         if manual:
             proposed.update(state='ready', confirmed_category_ids=[*policy.get('confirmed_category_ids', []), category])

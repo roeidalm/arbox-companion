@@ -16,6 +16,7 @@ export function calendarRange(date, view) {
 export function calendarStatus(s) {
   if(s.user_booked!=null)return {key:'booked',label:'מוזמן',icon:'✓'};
   if(s.user_in_standby!=null)return {key:'waiting',label:globalThis.ArboxNative.waitlistLabel(s.stand_by_position),icon:'◷'};
+  if(s.automation_skipped && s.planning?.state==='uncertain')return {key:'skipped',label:'דולג הפעם · ניסיון קודם בבירור',icon:'↷'};
   if(s.planning && !['ready','free_pending'].includes(s.planning.state))return {key:'review',label:'דורש בדיקה',icon:'⚠'};
   if(s.watched||s.planning_source==='scheduled')return {key:'scheduled',label:'מתוזמן',icon:'⌛'};
   if(s.automation_skipped)return {key:'skipped',label:'דולג הפעם',icon:'↷'};

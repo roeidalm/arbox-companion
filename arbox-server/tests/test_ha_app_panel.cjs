@@ -287,6 +287,26 @@ function nativeDialogHarness(field) {
   return {panel, isOpen: () => open, replacements: () => replacements};
 }
 
+test('uncertain automatic occurrence can be skipped without confirming membership or clearing the hold', async () => {
+  const {panel,context,calls}=harness();
+  const make=tag=>({tag,childNodes:[],dataset:{},classList:{add(){}},append(...nodes){this.childNodes.push(...nodes);}});
+  context.document.createElement=make;context.calendarLinks=()=>make('span');
+  panel._currentContext={studio_id:7};
+  panel.attendeesButton=()=>make('span');panel.inviteFriendButton=()=>null;panel.standbyPolicyButton=()=>make('span');
+  const flatten=n=>n && typeof n==='object' ? [n,...(n.childNodes||[]).flatMap(flatten)] : [];
+  const s={schedule_id:41,date:'2026-12-18',start_time:'13:00',end_time:'14:15',category_name:'HS',autobook_match:true,planning:{state:'uncertain',reason:'Unknown attempt'}};
+  const card=panel.mineCard(s);
+  const skip=flatten(card).find(n=>n.textContent==='דילוג על המועד');
+  assert.ok(skip);await skip.onclick();
+  assert.equal(calls.length,1);assert.equal(calls[0].action,'skip');assert.equal(calls[0].studio_id,7);
+  assert.equal(calls[0].data.schedule_id,41);
+  const skipped=flatten(panel.mineCard({...s,automation_skipped:true}));
+  assert.ok(skipped.some(n=>n.textContent?.includes('דולג הפעם · ניסיון קודם בבירור')));
+  assert.ok(skipped.some(n=>n.textContent==='החזרת המועד'));
+  panel._entry.can_write=false;
+  assert.ok(!flatten(panel.mineCard(s)).some(n=>n.textContent==='דילוג על המועד'));
+});
+
 test('changed polling data preserves an open native dialog and its owner', () => {
   for (const field of ['_nativeFeatures', '_standbyPolicy']) {
     const h = nativeDialogHarness(field);

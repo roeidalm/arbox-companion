@@ -34,6 +34,9 @@ test('status handles null booking fields and distinguishes skipped and vacation 
  assert.equal(calendarStatus({planning_source:'autobook',planning:{state:'no_capacity'}}).key,'review');
  assert.equal(calendarStatus({planning_source:'autobook',planning:{state:'free_pending'}}).key,'automatic');
  assert.equal(calendarStatus({planning_source:'uncertain',planning:{state:'uncertain'}}).key,'review');
+ const skipped=calendarStatus({automation_skipped:true,autobook_match:true,planning:{state:'uncertain'}});
+ assert.equal(skipped.key,'skipped');assert.ok(skipped.label.includes('ניסיון קודם בבירור'));
+ assert.equal(calendarStatus({automation_skipped:true,user_booked:42,planning:{state:'uncertain'}}).key,'booked');
 });
 
 test('calendar waitlist labels use the actual position without treating unknown as first',async()=>{

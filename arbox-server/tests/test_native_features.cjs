@@ -372,6 +372,47 @@ test('friend management separates incoming, outgoing and accepted relations and 
   assert.equal(calls[2].path,'/api/community/friends');
 });
 
+test('personal nickname edits save the exact friend and clearing restores the original name immediately', async () => {
+  const doc=document(),host=new Element('section'),calls=[];let changed=0;
+  const original='Long Native Name',alias='<img src=x onerror=alert(1)>';
+  const ui=mount({document:doc,host,getStudio:()=>10,onFriendsChanged:()=>{changed++;},request:async(path,studio,options)=>{
+    calls.push({path,studio,options});
+    if(options?.method==='PUT') return {studio_id:10,user_id:42,nickname:JSON.parse(options.body).nickname || null};
+    return {studio_id:10,friends:[{id:42,name:original,original_name:original,nickname:null,status:'friends',actions:[]}]};
+  }});
+  await ui.openFriends();
+  const find=text=>descend(doc.body).find(n=>n.textContent===text);
+  const form=descend(doc.body).find(n=>n.className==='native-nickname-editor');
+  assert.equal(form.hidden,true);find('עריכת כינוי').onclick();assert.equal(form.hidden,false);
+  const input=descend(form).find(n=>n.type==='text');assert.equal(input.value,'');assert.equal(input.placeholder,original);
+  input.value=alias;await form.onsubmit({preventDefault(){}});
+  assert.deepEqual(calls.at(-1),{path:'/api/community/friends/42/nickname',studio:10,options:{method:'PUT',body:JSON.stringify({nickname:alias})}});
+  assert.ok(find(alias));assert.ok(find('הכינוי נשמר'));assert.equal(descend(form).some(n=>n.tagName==='img'),false);
+  await find('חזרה לשם מהאפליקציה').onclick();
+  assert.equal(JSON.parse(calls.at(-1).options.body).nickname,'');assert.ok(find(original));assert.equal(input.value,'');
+  assert.ok(find('השם מהאפליקציה מוצג שוב'));assert.equal(changed,0);
+  ui.close();assert.equal(changed,1);
+});
+
+test('view-only nickname controls are absent and stale studio saves cannot change visible names', async () => {
+  const response={studio_id:10,friends:[{id:42,name:'Native',original_name:'Native',status:'friends',actions:[]}]};
+  const doc=document(),host=new Element('section');
+  const readonly=mount({document:doc,host,getStudio:()=>10,canWrite:()=>false,request:async()=>response});
+  await readonly.openFriends();assert.equal(descend(doc.body).some(n=>n.textContent==='עריכת כינוי'),false);
+  readonly.close();
+  let studio=10;const pending=deferred(),calls=[];
+  const ui=mount({document:doc,getStudio:()=>studio,request:async(path,...args)=>{
+    calls.push(path);return path.endsWith('/nickname') ? pending.promise : response;
+  }});
+  await ui.openFriends();
+  const form=descend(doc.body).filter(n=>!n.removed).find(n=>n.className==='native-nickname-editor');
+  descend(form).find(n=>n.type==='text').value='Alias';
+  const save=form.onsubmit({preventDefault(){}});studio=11;
+  pending.resolve({studio_id:10,user_id:42,nickname:'Alias'});await save;
+  assert.equal(descend(doc.body).some(n=>n.textContent==='Alias'),false);
+  const count=calls.length;await form.onsubmit({preventDefault(){}});assert.equal(calls.length,count);
+});
+
 test('diagnostics distinguishes an unavailable feed from a healthy independent inbox without hiding coverage limits', async () => {
   const doc=document(),host=new Element('section');
   mount({document:doc,host,getStudio:()=>10,request:async()=>({studio_id:10,timezone:'Asia/Jerusalem',

@@ -298,12 +298,14 @@ async def friends(request: Request, query: str = Query("", max_length=100),
     if query and len(query) < 2:
         raise HTTPException(422, "הקלידו לפחות שני תווים")
     try:
-        from .friends import catalog, preference
+        from .friends import catalog, preference, display_names
         known = await catalog(s.rules_engine, fresh=True)
+        named = await display_names(s.rules_engine, list(known.values()))
         rows = await s.client.search_friends(query) if query else []
         if not isinstance(rows, list):
             raise ArboxError("Unexpected friend list")
-        items = list(known.values()) if not query else []
+        items = named if not query else [row for row in named
+            if row['nickname'] and query.casefold() in row['nickname'].casefold()]
         if query:
             rows = await s.client.friend_relations([r['id'] for r in rows if isinstance(r,dict) and type(r.get('id')) is int and r['id'] > 0][:100])
         for row in rows:
@@ -312,7 +314,8 @@ async def friends(request: Request, query: str = Query("", max_length=100),
                 items.append(known.get(item['id'], item))
     except ArboxError:
         raise HTTPException(502, "רשימת החברים אינה זמינה כרגע")
-    response = {"studio_id": s.syncer.box_id, "friends": list({r['id']:r for r in items}.values()),
+    response = {"studio_id": s.syncer.box_id,
+                "friends": await display_names(s.rules_engine, list({r['id']:r for r in items}.values())),
                 "preferences": await preference(s.rules_engine), "poll_minutes": 3}
     return response
 
@@ -328,6 +331,34 @@ async def friend_preferences(body: FriendPreferences, request: Request, x_api_ke
     await s.store.set_meta('friend_policy:' + scope(s.rules_engine), body.model_dump())
     return {'studio_id':s.syncer.box_id, 'preferences':body.model_dump()}
 
+
+
+class FriendNickname(BaseModel):
+    nickname: str = Field(strict=True, max_length=60)
+
+
+@router.put('/community/friends/{user_id}/nickname')
+async def friend_nickname(user_id: int, body: FriendNickname, request: Request,
+                          x_api_key: str | None = Header(None)):
+    from .friends import catalog, nicknames, nickname_key
+    s = state_for(request, x_api_key)
+    if user_id <= 0 or user_id == s.client.user_id:
+        raise HTTPException(422, 'יש לבחור חבר אחר')
+    saved = await nicknames(s.rules_engine)
+    nickname = ' '.join(body.nickname.split())
+    if nickname and str(user_id) not in saved:
+        try:
+            known = await catalog(s.rules_engine)
+        except ArboxError:
+            raise HTTPException(502, 'לא ניתן לבדוק את רשימת החברים כרגע') from None
+        if user_id not in known:
+            raise HTTPException(409, 'החבר אינו ברשימת החברים או הבקשות. רעננו את הרשימה')
+    if nickname:
+        saved[str(user_id)] = nickname
+    else:
+        saved.pop(str(user_id), None)
+    await s.store.set_meta(nickname_key(s.rules_engine), saved)
+    return {'studio_id':s.syncer.box_id, 'user_id':user_id, 'nickname':nickname or None}
 
 
 class FriendBody(BaseModel):

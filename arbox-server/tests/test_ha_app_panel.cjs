@@ -365,3 +365,15 @@ test('unmatched rule requires explicit confirmation and preserves recurrence and
   assert.equal(calls[1].data.recurrence_anchor, '2026-10-05');
   assert.equal(calls[1].studio_id, 7);
 });
+
+test('nickname editing uses a fixed HA action and preserves the open editor until it is closed',async()=>{
+  const {panel,calls}=harness();panel._currentContext={studio_id:7};let loads=0;
+  panel.load=async()=>{loads++;};
+  panel._hass.callWS=async msg=>{calls.push(msg);return {studio_id:7,user_id:42,nickname:'גל'};};
+  const result=await panel.nativeRequest('/api/community/friends/42/nickname',7,{method:'PUT',body:JSON.stringify({nickname:'גל'})});
+  assert.equal(result.nickname,'גל');assert.equal(loads,0);
+  assert.deepEqual(JSON.parse(JSON.stringify(calls[0])),{type:'arbox/panel/action',entry_id:'account-1',action:'friend_nickname',studio_id:7,data:{user_id:42,nickname:'גל'}});
+  panel._entry.can_write=false;
+  await assert.rejects(panel.nativeRequest('/api/community/friends/42/nickname',7,{method:'PUT',body:JSON.stringify({nickname:''})}));
+  assert.equal(calls.length,1);
+});

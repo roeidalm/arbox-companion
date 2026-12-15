@@ -144,3 +144,81 @@ def test_friend_presence_is_only_returned_to_authenticated_schedule_reads(client
     assert authenticated.status_code==200 and authenticated.json()['sessions'][0]['friends']['count']==1
     anonymous=client.get('/api/schedule')
     assert anonymous.status_code==200 and 'friends' not in anonymous.json()['sessions'][0]
+
+
+def test_nickname_can_be_changed_cleared_and_searched_without_changing_the_upstream_name(client,booking,feed):
+    s,people,_,write,_=feed
+    path='/api/community/friends/42/nickname'
+    def current():
+        return next(r for r in client.get('/api/community/friends',headers=booking.headers).json()['friends'] if r['id']==42)
+    original=current()['name']
+    assert current()['nickname'] is None
+    for value in ['  גל  ', 'גל חבר']:
+        result=client.put(path,headers=booking.headers,json={'nickname':value})
+        assert result.status_code==200 and result.json()['nickname']==value.strip()
+        row=current()
+        assert row['name']==value.strip() and row['original_name']==original
+    s.client.search_friends.return_value=[]
+    assert client.get('/api/community/friends?query=גל',headers=booking.headers).json()['friends'][0]['id']==42
+    # Source refreshes and process restarts cannot erase a personal choice.
+    people[42]['first_name']='Updated native name'
+    client.portal.call(s.store.close);client.portal.call(s.store.open)
+    s.rules_engine._friend_catalog={}
+    assert current()['name']=='גל חבר'
+    assert current()['original_name']=='Updated native name F.'
+    assert client.put(path,headers=booking.headers,json={'nickname':' \n '}).json()['nickname'] is None
+    assert current()['name']=='Updated native name F.' and current()['nickname'] is None
+    write.assert_not_awaited();booking.write.assert_not_awaited()
+
+
+def test_nickname_updates_cached_class_badges_rosters_and_future_shared_notifications(client,booking,feed):
+    s,*_,send=feed
+    row={**booking.raw,'user_booked':77,'registered':1,'booked_users':[{'id':99,'full_name':'Me'}]}
+    observe(client,feed,row)
+    assert client.put('/api/community/friends/42/nickname',headers=booking.headers,json={'nickname':'נועם'}).status_code==200
+    row['booked_users']=[{'id':42,'full_name':'Long upstream name','is_user':True}]
+    observe(client,feed,row)
+    assert 'נועם נרשם/ה' in send.call_args.args[0] and 'Friend 42' not in send.call_args.args[0]
+    client.portal.call(s.store.upsert_sessions,[row]);booking.read.return_value=[row]
+    schedule=client.get('/api/schedule',headers=booking.headers).json()['sessions'][0]
+    assert schedule['friends']['people']==[{'id':42,'name':'נועם'}]
+    roster=client.get('/api/schedule/701/attendees',headers=booking.headers).json()['attendees'][0]
+    assert roster['name']=='נועם' and roster['original_name']=='Long upstream name'
+    assert client.put('/api/community/friends/42/nickname',headers=booking.headers,json={'nickname':''}).status_code==200
+    schedule=client.get('/api/schedule',headers=booking.headers).json()['sessions'][0]
+    assert schedule['friends']['people'][0]['name']=='Friend 42 F.'
+    roster=client.get('/api/schedule/701/attendees',headers=booking.headers).json()['attendees'][0]
+    assert roster['name']=='Long upstream name'
+    observe(client,feed,row);assert send.await_count==1  # A name edit never creates a new join event.
+
+
+def test_nicknames_follow_the_account_across_studios_and_do_not_cross_accounts_or_brands(client,booking,feed):
+    from types import SimpleNamespace
+    s,*_=feed
+    assert client.put('/api/community/friends/42/nickname',headers=booking.headers,json={'nickname':'גל'}).status_code==200
+    def display(engine):
+        return client.portal.call(friends.display_names,engine,[{'id':42,'name':'Native'}])[0]['name']
+    s.syncer.box_id=11;s.syncer.location_id=21
+    assert display(s.rules_engine)=='גל'
+    for field,value in [('user_id',999),('email','different@example.test'),('whitelabel','DifferentBrand')]:
+        identity={name:getattr(s.client,name) for name in ('user_id','email','whitelabel')};identity[field]=value
+        assert display(SimpleNamespace(client=SimpleNamespace(**identity),store=s.store))=='Native'
+
+
+def test_nickname_writes_require_owner_current_studio_known_friend_and_short_text(client,booking,feed):
+    path='/api/community/friends/42/nickname'
+    assert client.put(path,json={'nickname':'גל'}).status_code==401
+    assert client.put(path,headers={**booking.headers,'X-Arbox-Studio-Id':'11'},json={'nickname':'גל'}).status_code==409
+    for body in [{},{'nickname':None},{'nickname':123},{'nickname':'x'*61}]:
+        assert client.put(path,headers=booking.headers,json=body).status_code==422
+    assert client.put('/api/community/friends/45/nickname',headers=booking.headers,json={'nickname':'Unknown'}).status_code==409
+    assert client.put('/api/community/friends/0/nickname',headers=booking.headers,json={'nickname':'Invalid'}).status_code==422
+
+
+def test_clear_is_available_during_an_upstream_outage_and_no_nickname_is_invented(client,booking,feed):
+    s,*_=feed;path='/api/community/friends/42/nickname'
+    assert client.put(path,headers=booking.headers,json={'nickname':'גל'}).status_code==200
+    s.rules_engine._friend_catalog={};s.client.friend_connections.side_effect=ArboxError('down')
+    assert client.put(path,headers=booking.headers,json={'nickname':''}).status_code==200
+    assert client.portal.call(friends.nicknames,s.rules_engine)=={}
+    assert client.put(path,headers=booking.headers,json={'nickname':'גל'}).status_code==502

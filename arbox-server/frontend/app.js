@@ -1439,8 +1439,12 @@ function openFriends() {
   state.nativeFeatures?.close();
   state.nativeFeatures = ArboxNative.mount({document, getStudio: () => state.selectedStudioId,
     request: (path, studio, options = {}) => api(path, {...options, headers: {'X-Arbox-Studio-Id': String(studio)}}),
-    confirm: message => confirm(message), toast});
+    confirm: message => confirm(message), toast, onFriendsChanged: refreshFriendsView});
   return state.nativeFeatures.openFriends();
+}
+function refreshFriendsView() {
+  if (state.view === 'mine') return loadMine();
+  if (state.view === 'schedule') return loadSchedule();
 }
 function openPassShop() {
   state.nativeFeatures?.close();
@@ -3590,7 +3594,7 @@ async function loadSettings() {
   state.standbyPolicy?.close();
   state.nativeFeatures = ArboxNative.mount({document, host: $('#nativeFeatures'), getStudio: () => state.selectedStudioId,
     request: (path, studio, options = {}) => api(path, {...options, headers: {'X-Arbox-Studio-Id': String(studio)}}),
-    confirm: message => confirm(message), toast});
+    confirm: message => confirm(message), toast, onFriendsChanged: refreshFriendsView});
   $('#discordUser').value = s.discord.allowed_user_id || '';
   $("#discordLogLevel").value = s.discord.log_level || 'error';
   $("#journalDiscord").checked = (s.discord.kinds || []).includes('journal');

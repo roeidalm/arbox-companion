@@ -8,6 +8,10 @@
 .native-item { padding:1rem 0; border-bottom:1px solid #8884; }
 .native-item p { white-space:pre-wrap; overflow-wrap:anywhere; }
 .native-item button { margin-inline-end:.5rem; }
+.native-nickname-editor { margin-block:.75rem; padding:.75rem; border:1px solid #8884; border-radius:10px; }
+.native-nickname-editor[hidden] { display:none; }
+.native-nickname-editor label { display:grid; gap:.4rem; }
+.native-nickname-editor input { box-sizing:border-box; width:100%; min-width:0; }
 .native-shop-link,.native-read-state { display:block; margin-block:.5rem; }
 .native-shop-link { color:var(--ink,var(--text)); font-weight:600; text-underline-offset:.2em; }
 .native-shop-group { margin-top:1rem; overflow-wrap:anywhere; }

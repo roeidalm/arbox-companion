@@ -908,6 +908,13 @@ class RulesEngine:
             raise PlanningBlocked('האימון אינו נמצא בסטודיו הפעיל. רעננו את התצוגה')
         if fresh.get("user_booked") is not None or fresh.get("user_in_standby") is not None:
             raise PlanningBlocked("כבר קיימת הרשמה או המתנה לאימון. רעננו את התצוגה")
+        if action == 'book' and (fresh.get('booking_option') == 'insertStandby'
+                                 or (type(fresh.get('max_users')) in (int, float) and fresh['max_users'] > 0
+                                     and type(fresh.get('free')) in (int, float) and fresh['free'] <= 0)):
+            # Capacity is separate from membership eligibility. A rule keeps
+            # watching for a place; it must not submit a booking to a full class
+            # or silently opt the user into the waiting list.
+            raise PlanningBlocked('השיעור מלא — האוטומציה תמתין למקום פנוי, ללא הרשמה להמתנה')
         plan = {**fresh, "membership_user_id": membership_override,
                 "ignore_vacation": True, "created_at": datetime.now().isoformat()}
         # Replace any existing intent for this class for the explicit selection.

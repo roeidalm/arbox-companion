@@ -1242,6 +1242,9 @@ function membershipPicker(s, act) {
 function statusBadge(s) {
   const b = document.createElement("span");
   b.className = "badge";
+  if (s.automation_skipped && s.planning?.state === 'uncertain') {
+    b.className += ' full'; b.textContent = '⏭️ דולג הפעם · ניסיון קודם בבירור'; return b;
+  }
   if (s.planning && !['ready', 'free_pending'].includes(s.planning.state) && s.user_booked == null && s.user_in_standby == null) {
     b.className += ' blocked'; b.textContent = '⚠ דורש בדיקה'; b.title = s.planning.reason; return b;
   }
@@ -1680,10 +1683,11 @@ async function renderMineData(data, studio, quotaLoad) {
     if (s.entry_cost === 0 || assigned) { const membership = document.createElement('small'); membership.className = 'mine-membership'; membership.textContent = s.entry_cost === 0 ? 'שיעור בודד · ללא ניקוב' : membershipName(assigned); grow.append(membership); }
     if (s.planning?.state === 'uncertain') {
       const studio = state.selectedStudioId;
-      for (const [label, confirm_not_booked] of [['בדיקת מצב ההזמנה',false],['בדקתי בארבוקס: האימון לא מוזמן',true]]) {
+      const help = document.createElement('p'); help.className = 'hint'; help.textContent = 'זהו בירור של ניסיון הרשמה קודם. אין צורך באישור מנוי נוסף.'; grow.append(help);
+      for (const [label, confirm_not_booked] of [['בדיקת מצב ההזמנה',false],['בדקתי בארבוקס: שחרור הבירור',true]]) {
         const check = document.createElement('button'); check.textContent = label;
         check.onclick = async () => {
-          if (confirm_not_booked && !confirm('לחדש את התכנון? יש לאשר רק אחרי שבדקתם בארבוקס שאין הרשמה או המתנה לאימון.')) return;
+          if (confirm_not_booked && !confirm((s.automation_skipped ? 'לשחרר את הבירור? הדילוג החד־פעמי יישמר.' : 'לשחרר את הבירור ולחדש את התכנון?') + ' יש לאשר רק אחרי שבדקתם בארבוקס שאין הרשמה או המתנה לאימון.')) return;
           check.disabled = true;
           try {
             const result = await api(`/api/planning/${s.schedule_id}/reconcile`, {method:'POST',headers:{'X-Arbox-Studio-Id':String(studio)},body:JSON.stringify({confirm_not_booked})});
@@ -1704,7 +1708,7 @@ async function renderMineData(data, studio, quotaLoad) {
     const invite=inviteFriendButton(s);if(invite)c.appendChild(invite);
     if (!s.automation_skipped) c.appendChild(calendarLinks(s.schedule_id));
     const uncertain = s.planning?.state === 'uncertain';
-    const act = uncertain ? null : s.planning_source === "autobook" ? occurrenceSkipButton(s) : actionButton(s);
+    const act = (s.planning_source === 'autobook' || (uncertain && s.autobook_match)) ? occurrenceSkipButton(s) : uncertain ? null : actionButton(s);
     const pick = uncertain || s.planning_source === "autobook" ? null : membershipPicker(s, act);
     if (act) { if (s.user_booked != null) act.textContent = 'ביטול הרשמה'; c.appendChild(act); }
     if (!['uncertain','session_changed','free_pending'].includes(s.planning?.state) && s.user_booked == null && s.user_in_standby == null && (pick || s.planning)) {
@@ -1726,16 +1730,19 @@ async function renderMineData(data, studio, quotaLoad) {
 }
 
 function occurrenceSkipButton(s) {
+  const studio = state.selectedStudioId;
   const b = document.createElement("button");
   b.className = "act " + (s.automation_skipped ? "future" : "cancel");
   b.textContent = s.automation_skipped ? "החזר אוטומציה למועד הזה" : "דלג על השיעור הזה";
   b.title = "השינוי חל רק על המועד הזה; כלל האוטומציה ממשיך כרגיל";
   b.onclick = async () => {
     if (!canAct()) { toast("צריך מפתח API כדי לבצע פעולות"); return; }
+    if (studio !== state.selectedStudioId) { toast('הסטודיו השתנה. פתחו את האימון מחדש'); return; }
     b.disabled = true;
     try {
       await api(`/api/automations/occurrences/${s.schedule_id}/skip`, {
         method: s.automation_skipped ? "DELETE" : "PUT",
+        headers: {'X-Arbox-Studio-Id':String(studio)},
       });
       toast(s.automation_skipped ? "המועד הוחזר לאוטומציה" : "נדלג רק על המועד הזה — אפשר להחזיר אותו כאן");
       await loadMine();

@@ -29,7 +29,7 @@ export function monthPreviewSessions(sessions,limit=3) {
   chosen.push(...indexed.filter(x=>!x.status).slice(0,Math.max(0,limit-chosen.length)));
   return chosen.sort((a,b)=>a.index-b.index).map(x=>x.session);
 }
-export function calendarSignature(panel){return JSON.stringify([panel._date,panel._view,panel._mineView,panel._selectedDay,panel._filters]);}
+export function calendarSignature(panel){return JSON.stringify([panel._date,panel._view,panel._mineView,panel._selectedDay,panel._filters,panel._friendsOnly]);}
 
 function counts(rows) {
   const result={};for(const s of rows){const status=calendarStatus(s);if(status)result[status.key]=(result[status.key]||0)+1;}return result;
@@ -47,7 +47,7 @@ function list(panel,rows,target){
   }
 }
 export function renderCalendar(panel,{mine=false}={}) {
-  if(!panel.shadowRoot.querySelector('link[data-calendar-style]')){const css=el('link');css.rel='stylesheet';css.href=new URL('./panel-calendar.css?v=3.4.0',import.meta.url).href;css.dataset.calendarStyle='';panel.shadowRoot.append(css);}
+  if(!panel.shadowRoot.querySelector('link[data-calendar-style]')){const css=el('link');css.rel='stylesheet';css.href=new URL('./panel-calendar.css?v=3.4.1',import.meta.url).href;css.dataset.calendarStyle='';panel.shadowRoot.append(css);}
   const view=(mine?panel._mineView:panel._view)||(mine?'all':'day');
   const today=panel.studioNow().slice(0,10),anchor=panel._date||today;
   const setView=v=>{if(mine)panel._mineView=v;else panel._view=v;panel._selectedDay=anchor;panel.load();};
@@ -94,7 +94,15 @@ export function renderCalendar(panel,{mine=false}={}) {
     b.setAttribute('aria-pressed',String((panel._filters?.daypart||'')===value));parts.append(b);
   }
   tools.append(filters,parts);
-  const rows=all.filter(s=>matchesFilters(s,panel._filters)).filter(s=>!range.date_from||(s.date>=range.date_from&&s.date<=range.date_to));
+  if (!mine) {
+    const label=el('label',null,'pc-friends-only'), input=el('input');
+    input.type='checkbox'; input.autocomplete='off'; input.checked=panel._friendsOnly === true;
+    input.onchange=()=>{panel._friendsOnly=input.checked;panel.render();};
+    label.append(input,el('span','רק שיעורים עם חברים')); tools.append(label);
+  }
+  const rows=all.filter(s=>matchesFilters(s,panel._filters))
+    .filter(s=>mine || !panel._friendsOnly || s.friends?.count > 0)
+    .filter(s=>!range.date_from||(s.date>=range.date_from&&s.date<=range.date_to));
   const legend=el('div',null,'pc-legend');legend.setAttribute('aria-label','מקרא מצבי האימונים');
   for(const[key,text,icon]of STATES)legend.append(el('span',`${icon} ${text}`,`pc-state pc-${key}`));tools.append(legend);
 

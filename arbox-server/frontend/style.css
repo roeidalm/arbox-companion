@@ -188,6 +188,8 @@ legend input { width: auto; }
 
 /* filters */
 .filters { margin-bottom: 12px; }
+.friends-only-filter { display:inline-flex; align-items:center; gap:.5rem; margin-block:.5rem; cursor:pointer; }
+.friends-only-filter input { width:auto; margin:0; }
 .week-nav { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 8px; }
 #weekLabel { font-weight: 600; min-width: 11em; text-align: center; }
 .chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0; }

@@ -16,4 +16,5 @@
 .pc-views,.pc-week-day{background:var(--bg)}.pc-views button[aria-pressed=true],.pc-cell,.pc-date input{background:var(--card);color:var(--ink)}.pc-state,.pc-event[class*=pc-]{background:color-mix(in srgb,var(--pc-color,transparent) 9%,var(--card))}.pc-review{--pc-color:var(--pc-review);color:var(--pc-review)}.pc-event{background:var(--bg)}
 
 .pc-personal.pc-review{background:color-mix(in srgb,var(--pc-review) 10%,var(--card));color:var(--ink)}
+.pc-friends-only{display:inline-flex;align-items:center;gap:.5rem;min-height:44px;margin-block:8px;cursor:pointer}.pc-friends-only input{width:auto;margin:0}
 @media(min-width:1100px){.pc-week{grid-template-columns:repeat(3,minmax(0,1fr))}}

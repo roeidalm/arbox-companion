@@ -14,7 +14,7 @@
        style attributes, and blocking them breaks the date and quota rows. -->
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data: https://res.cloudinary.com/arbox/image/upload/; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'; object-src 'none'">
 <title>Arbox Companion — לוח שיעורים</title>
-<link rel="stylesheet" href="/static/style.css?v=2.77.2">
+<link rel="stylesheet" href="/static/style.css?v=2.77.3">
 <link rel="stylesheet" href="/static/attendees.css?v=3">
 <link rel="stylesheet" href="/static/release-notes.css?v=1">
 <link rel="stylesheet" href="/static/membership-ui.css?v=4">
@@ -106,6 +106,7 @@
         <div class="chips" id="categoryChips"></div>
         <div class="chips" id="coachChips"></div>
       </div>
+      <label class="friends-only-filter"><input id="friendsOnly" type="checkbox" autocomplete="off"> רק שיעורים עם חברים</label>
     </div>
     <details class="legend">
       <summary>מקרא — מה כל כפתור עושה</summary>
@@ -904,6 +905,6 @@
 <script src="/static/native-features.js?v=13"></script>
 <link rel="stylesheet" href="/static/native-features.css?v=5">
 <script src="/static/browser-auth.js?v=1"></script>
-<script src="/static/app.js?v=2.85.0"></script>
+<script src="/static/app.js?v=2.86.0"></script>
 </body>
 </html>

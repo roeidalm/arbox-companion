@@ -1,5 +1,5 @@
 import { feedbackTemplate, mountFeedback } from "./feedback-form.js?v=3.5.4";
-import {renderCalendar, calendarRange, calendarSignature} from './panel-calendar.js?v=3.4.2';
+import {renderCalendar, calendarRange, calendarSignature} from './panel-calendar.js?v=3.4.3';
 import {renderJournal, journalSignature} from './panel-journal.js?v=3.4.0';
 import {policySummary, policyEditor} from './membership-policy.js?v=3';
 import {quotaSummary, quotaRow, membershipDisclosure} from './membership-ui.js?v=2';
@@ -106,6 +106,7 @@ export class ArboxAppPanel extends HTMLElement {
     this._date = iso(new Date());
     this._view = "day";
     this._filters = {};
+    this._friendsOnly = false;
       this._filtersByTab = {};
       this._calendarFilterSearch = {};
       this._calendarFilterOpen = {};
@@ -220,6 +221,7 @@ export class ArboxAppPanel extends HTMLElement {
       this._currentContext = null;
       this._journalState = null;
       this._filters = {};
+      this._friendsOnly = false;
       this._filtersByTab = {};
       this._calendarFilterSearch = {};
       this._calendarFilterOpen = {};
@@ -308,6 +310,7 @@ export class ArboxAppPanel extends HTMLElement {
     const previousTab = this._tab;
     this._tab = parts[0] === "studio" || TABS.some((t) => t[0] === parts[0]) ? parts[0] : "overview";
     if (previousTab !== this._tab) {
+      this._friendsOnly = false;
       this._attendees?.close();
       this._nativeFeatures?.close();
       this._standbyPolicy?.close();
@@ -428,6 +431,7 @@ export class ArboxAppPanel extends HTMLElement {
         this._contexts = {};
         this._journalState = null;
         this._filters = {};
+        this._friendsOnly = false;
       this._filtersByTab = {};
       this._calendarFilterSearch = {};
       this._calendarFilterOpen = {};
@@ -460,6 +464,7 @@ export class ArboxAppPanel extends HTMLElement {
           this._currentContext = null;
       this._journalState = null;
       this._filters = {};
+      this._friendsOnly = false;
       this._filtersByTab = {};
       this._calendarFilterSearch = {};
       this._calendarFilterOpen = {};

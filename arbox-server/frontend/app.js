@@ -14,6 +14,7 @@ const state = {
   coach: null,
   category: null,
   daypart: null,          // "morning" | "noon" | "afternoon" | "evening"
+  friendsOnly: false,
   facets: { coaches: [], categories: [] },
   view: "schedule",
   autoRefreshed: false,
@@ -153,6 +154,7 @@ async function loadStudioSwitch({useDefault = false} = {}) {
     const d = await StudioNavigation.load(api, {useDefault});
     state.studios = d.studios || [];
     const choices = StudioNavigation.options(d);
+    if (state.selectedStudioId !== Number(d.selected_studio_id)) resetFriendsFilter();
     state.selectedStudioId = Number(d.selected_studio_id);
     host.innerHTML = "";
     if (!state.studios.length) { host.hidden = true; return; }
@@ -180,6 +182,7 @@ async function loadStudioSwitch({useDefault = false} = {}) {
           method: "POST", body: JSON.stringify({ studio_id: Number(select.value) }),
         });
         state.selectedStudioId = Number(select.value);
+        resetFriendsFilter();
         state.memberships = [];
         state.membershipOverrides.clear();
         state.watchlist.clear();
@@ -540,6 +543,7 @@ function showView(name, push = true) {
   attendees.close();
   state.nativeFeatures?.close();
   state.standbyPolicy?.close();
+  resetFriendsFilter();
   state.view = name;
   $$(".view").forEach((v) => { v.hidden = true; });
   $(`#view-${name}`).hidden = false;
@@ -594,6 +598,19 @@ window.addEventListener("popstate", () => {
 });
 
 $$(".tab").forEach((b) => b.addEventListener("click", () => showView(b.dataset.view)));
+function resetFriendsFilter() {
+  state.friendsOnly = false;
+  $('#friendsOnly').checked = false;
+}
+resetFriendsFilter();
+$('#friendsOnly').addEventListener('change', event => {
+  state.friendsOnly = event.target.checked;
+  renderSchedule();
+});
+window.addEventListener('pageshow', () => {
+  resetFriendsFilter();
+  if (state.view === 'schedule') renderSchedule();
+});
 $$("[data-journal-mode]").forEach((b) => b.addEventListener("click", () => {
   state.journalMode = b.dataset.journalMode;
   state.journalFocus = null;
@@ -997,6 +1014,7 @@ function renderSchedule() {
     if (selected(state.coach).length && !selected(state.coach).includes(s.coach_name)) continue;
     if (selected(state.category).length && !selected(state.category).includes(s.category_name)) continue;
     if (state.daypart && !inDaypart(s, state.daypart)) continue;
+    if (state.friendsOnly && !(s.friends?.count > 0)) continue;
     (byDate[s.date] ||= []).push(s);
   }
 

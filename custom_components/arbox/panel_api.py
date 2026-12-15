@@ -26,6 +26,7 @@ READS = {
     "attendees": ("/schedule/{id}/attendees", {"schedule_id", "studio_id"}),
     "cancellation_preview": ("/schedule/{id}/cancellation", {"schedule_id", "studio_id"}),
     "registration_options": ("/schedule/{id}/registration-options", {"schedule_id", "studio_id"}),
+    "friend_invite_options": ("/schedule/{id}/friend-invites", {"schedule_id", "studio_id"}),
     "class_standby_policy": ("/schedule/{id}/standby-policy", {"schedule_id", "studio_id"}),
     "community_friends": ("/community/friends", {"query", "studio_id"}),
     "community_notifications": ("/community/notifications", {"studio_id"}),
@@ -60,6 +61,7 @@ ACTIONS = {
     "friend_preferences": ("PUT", "/community/friends/preferences", None, {"notify_shared_classes"}),
     "friend_nickname": ("PUT", "/community/friends/{id}/nickname", "user_id", {"nickname"}),
     "friend_action": ("POST", "/community/friends/{id}", "user_id", {"action"}),
+    "friend_invite": ("POST", "/schedule/{id}/friend-invites", "schedule_id", {"friend_user_id", "occurrence_token"}),
     "standby_policy_save": ("PUT", "/standby-policy", None, {"mode", "min_hours_before"}),
     "class_standby_policy_save": ("PUT", "/schedule/{id}/standby-policy", "schedule_id", {"mode", "min_hours_before", "occurrence_token"}),
     "standby": ("POST", "/standby", None, {"schedule_id", "membership_user_id"}),
@@ -180,7 +182,7 @@ async def ws_read(hass, connection, msg):
                 or any(type(value) not in (str, bool, int) for value in params.values())):
             raise PanelError("invalid_input", "פרמטרים לא תקינים")
         expected_studio = None
-        if msg["resource"] in ("attendees", "cancellation_preview", "registration_options", "class_standby_policy"):
+        if msg["resource"] in ("attendees", "cancellation_preview", "registration_options", "class_standby_policy", "friend_invite_options"):
             if any(type(params.get(key)) is not int or params[key] < 1
                    for key in ("schedule_id", "studio_id")):
                 raise PanelError("invalid_input", "מזהה אימון או סטודיו לא תקין")

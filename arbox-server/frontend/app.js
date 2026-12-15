@@ -76,6 +76,21 @@ function attendeesButton(s, label = '👥 נרשמים') {
   return button;
 }
 
+function inviteFriendButton(s) {
+  if (!canAct() || !s.date || s.date < studioToday() || s.booking_option === 'past' || s.status === 'cancelled_studio') return null;
+  const studio=state.selectedStudioId, button=document.createElement('button');
+  button.type='button';button.textContent='הזמנת חבר';button.className='invite-friend-button';
+  button.onclick=()=>{
+    if(studio !== state.selectedStudioId || !canAct())return;
+    state.nativeFeatures?.close();
+    state.nativeFeatures=ArboxNative.mount({document,getStudio:()=>state.selectedStudioId,
+      request:(path,target,options={})=>api(path,{...options,headers:{'X-Arbox-Studio-Id':String(target)}}),
+      canWrite:()=>canAct(),toast});
+    return state.nativeFeatures.openInvite(s);
+  };
+  return button;
+}
+
 function confirmSchedule(message) {
   const dialog = $("#scheduleConfirmDialog");
   const [title, ...body] = String(message || "").split("\n");
@@ -1158,6 +1173,7 @@ function renderSession(s) {
   const strategyButton = automationStrategyButton(s); if (strategyButton) el.append(strategyButton);
   const standbyPolicy = standbyPolicyButton(s);
   if (standbyPolicy) el.append(standbyPolicy);
+  const invite=inviteFriendButton(s);if(invite)el.append(invite);
   return el;
 }
 
@@ -1685,6 +1701,7 @@ async function renderMineData(data, studio, quotaLoad) {
     if (badge) c.appendChild(badge);
     if (s.friends?.count) {const b=document.createElement('span');b.className='friends-class-badge';b.textContent=Attendees.friendLabel(s);c.append(b);}
     if (canAct()) c.appendChild(attendeesButton(s));
+    const invite=inviteFriendButton(s);if(invite)c.appendChild(invite);
     if (!s.automation_skipped) c.appendChild(calendarLinks(s.schedule_id));
     const uncertain = s.planning?.state === 'uncertain';
     const act = uncertain ? null : s.planning_source === "autobook" ? occurrenceSkipButton(s) : actionButton(s);

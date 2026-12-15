@@ -400,6 +400,12 @@ class ArboxClient:
             "id": user_id, "action": action, "profile": False,
         })
 
+    async def invite_friend(self, schedule_id: int, friend_user_id: int):
+        """Moveom function 30628: invite exactly one member, without booking."""
+        return await self._request('POST', '/api/v2/userToUser/schedule/invite', {
+            'schedule_id':schedule_id, 'friend_users_id':friend_user_id,
+        })
+
     async def shop(self, box_id: int, location_id: int) -> dict:
         result = await self._request("GET", f"/api/v2/shop/{box_id}/{location_id}")
         data = result.get("data") if isinstance(result, dict) else None

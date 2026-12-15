@@ -8,6 +8,8 @@
 .native-item { padding:1rem 0; border-bottom:1px solid #8884; }
 .native-item p { white-space:pre-wrap; overflow-wrap:anywhere; }
 .native-item button { margin-inline-end:.5rem; }
+.native-friend-invite button,.invite-friend-button { white-space:normal; overflow-wrap:anywhere; }
+.native-friend-invite input[type=search] { box-sizing:border-box; width:100%; }
 .native-nickname-editor { margin-block:.75rem; padding:.75rem; border:1px solid #8884; border-radius:10px; }
 .native-nickname-editor[hidden] { display:none; }
 .native-nickname-editor label { display:grid; gap:.4rem; }

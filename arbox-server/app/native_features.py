@@ -365,6 +365,24 @@ class FriendBody(BaseModel):
     action: Literal["addFriend", "approveFriend", "abortFriendRequest", "removeFriend"]
 
 
+class FriendInviteBody(BaseModel):
+    friend_user_id: int = Field(strict=True, gt=0)
+    occurrence_token: str = Field(pattern=r'^[a-f0-9]{32}$')
+
+
+@router.get('/schedule/{schedule_id}/friend-invites')
+async def friend_invite_options(schedule_id: int, request: Request, x_api_key: str | None = Header(None)):
+    from .friend_invites import options
+    return await options(state_for(request, x_api_key), schedule_id)
+
+
+@router.post('/schedule/{schedule_id}/friend-invites')
+async def invite_class_friend(schedule_id: int, body: FriendInviteBody, request: Request,
+                              x_api_key: str | None = Header(None)):
+    from .friend_invites import send
+    return await send(state_for(request, x_api_key), schedule_id, body.friend_user_id, body.occurrence_token)
+
+
 @router.post("/community/friends/{user_id}")
 async def change_friend(user_id: int, body: FriendBody, request: Request,
                         x_api_key: str | None = Header(None)):

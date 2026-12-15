@@ -18,6 +18,7 @@ class PanelTests(unittest.IsolatedAsyncioTestCase):
         with patch.object(api, 'request', request):
             for resource, path, params in [
                 ('registration_options', '/schedule/123/registration-options', {'schedule_id': 123}),
+                ('friend_invite_options', '/schedule/123/friend-invites', {'schedule_id':123}),
                 ('class_standby_policy', '/schedule/123/standby-policy', {'schedule_id': 123}),
                 ('community_friends', '/community/friends', {'query': 'Test'}),
                 ('community_shop', '/community/shop', {}),
@@ -36,7 +37,8 @@ class PanelTests(unittest.IsolatedAsyncioTestCase):
             calls.clear()
             for action, data in [('single_class', {'schedule_id': 123, 'token': 'opaque'}),
                                  ('receipt_save', {'membership_id': 42, 'title': 'Invoice', 'content_base64': 'encoded'}),
-                                 ('friend_action', {'user_id': 42, 'action': 'addFriend'})]:
+                                 ('friend_action', {'user_id': 42, 'action': 'addFriend'}),
+                                 ('friend_invite', {'schedule_id':123,'friend_user_id':42,'occurrence_token':'a'*32})]:
                 await api.ws_action.__wrapped__(self.hass, self.conn, {
                     'id': 2, 'entry_id': 'one', 'action': action, 'studio_id': 8, 'data': data})
             self.assertEqual(calls, [])
@@ -53,6 +55,7 @@ class PanelTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_invoice_preferences_and_cleanup_are_fixed_scoped_actions(self):
         actions=[('friend_preferences','PUT','/community/friends/preferences',{'notify_shared_classes':False},{'notify_shared_classes':False}),
+                 ('friend_invite','POST','/schedule/123/friend-invites',{'schedule_id':123,'friend_user_id':42,'occurrence_token':'a'*32},{'friend_user_id':42,'occurrence_token':'a'*32}),
                  ('friend_nickname','PUT','/community/friends/42/nickname',{'user_id':42,'nickname':'גל'},{'nickname':'גל'}),
                  ('receipt_policy','PUT','/community/receipts/policy',{'auto_save':True},{'auto_save':True}),
                  ('receipt_refresh','POST','/community/receipts/refresh',{},{}),

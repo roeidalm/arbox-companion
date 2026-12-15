@@ -477,6 +477,15 @@
             if (p?.last_success_at) add('בדיקה מוצלחת אחרונה', time(p.last_success_at, response.timezone));
             add('ערוצים פעילים להתראות המתנה', response.channels?.join(', ') || 'אין ערוץ פעיל לסוג ההתראה הזה');
             add('העברת הודעות מקור מהסטודיו', response.upstream_notifications_enabled ? 'פעילה' : 'כבויה');
+            for (const [key,title] of [['feed','פיד ההודעות של Arbox'],['inbox','מרכז ההתראות של Arbox']]) {
+              const source=response.upstream_sources?.[key];
+              add(title, !source ? 'טרם נשמרה תוצאת בדיקה' :
+                `${source.state === 'ok' ? 'זמין' : 'הקריאה האחרונה נכשלה'} · ${time(source.checked_at,response.timezone)}`+
+                (source.last_success_at ? ` · הצלחה אחרונה: ${time(source.last_success_at,response.timezone)}` : '')+
+                (source.state === 'failed' ? ` · ${source.error || 'לא התקבלה תשובה'}${source.status_code ? ' (HTTP '+source.status_code+')' : ''} · ${source.failures} בדיקות רצופות` : ''));
+            }
+            if (response.upstream_sources?.feed?.state === 'failed') add('משמעות התקלה בפיד',
+              'הודעות שמופיעות בפיד בלבד עשויות להתעכב. מרכז ההתראות נבדק בנפרד; הודעות קודמות נשמרות. בדיקות החברים וההרשמה לשיעורים אינן מסתמכות על פיד ההודעות.');
             for (const row of response.waiting || []) {
               const d = row.last_decision;
               add(`${row.category_name || 'שיעור'} · ${row.date} ${(row.start_time || '').slice(0,5)}`, `${waitlistLabel(row.position)}\n${d ? (states[d.state] || d.state) + ' · ' + time(d.at, response.timezone) + ' · ' + (d.reason || '') : 'טרם נשמרה החלטה למועד הזה'}\nאם תתקבל הצעה כעת: ${previewDecision(row.preview, row.policy)}${d?.deadline ? '\nמועד אחרון לאישור: ' + time(d.deadline, response.timezone) : ''}`);

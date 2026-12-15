@@ -455,9 +455,12 @@ async def forward_notifications(engine):
     try:
         inbox = await engine.client.notification_center()
         rows = notifications(inbox)
-    except ArboxError:
-        await engine.store.log_event("warn", "studio", "מרכז התראות Arbox אינו זמין", "ננסה לקרוא שוב במחזור הבא")
+    except ArboxError as error:
+        from .upstream_health import record
+        await record(engine, 'inbox', error)
         return
+    from .upstream_health import record
+    await record(engine, 'inbox')
     raw_by_id = {str(row.get('id')): row for values in inbox.values() if isinstance(values, (dict, list))
                  for row in (values if isinstance(values, list) else [values]) if isinstance(row, dict)}
     # Personal boxMessage reminders can be absent from the public studio feed.

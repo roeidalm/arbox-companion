@@ -249,6 +249,7 @@ async def test_notification_bridge_is_opt_in_seeds_without_flood_and_deduplicate
         settings = Settings(str(tmp_path))
         center = AsyncMock(return_value={'friendRequest': [{'id': n} for n in range(601)]})
         e = SimpleNamespace(settings=settings, store=store,
+            syncer=SimpleNamespace(box_id=10,location_id=20),
             client=SimpleNamespace(user_id=1, email='test@example.test', whitelabel='Moveom', notification_center=center),
             notifier=SimpleNamespace(send=AsyncMock(return_value=True)))
         await forward_notifications(e); center.assert_not_awaited()

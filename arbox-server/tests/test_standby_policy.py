@@ -297,3 +297,13 @@ def test_occurrence_api_requires_current_details_and_can_restore_inheritance(cli
     view = client.get(path, headers=headers).json(); assert view['source'] == 'changed'
     response = client.put(path, headers=headers, json={'mode': 'inherit', 'occurrence_token': view['occurrence_token']})
     assert response.status_code == 200 and response.json()['policy'] is None
+
+
+async def test_fresh_waitlist_offer_is_processed_even_when_studio_feed_is_down(offer_engine):
+    from app.arbox_client import ArboxError
+    e=offer_engine
+    e.client.feed.side_effect=ArboxError('upstream feed unavailable',status=500)
+    await policy.save_policy(e,{'mode':'always','min_hours_before':0})
+    await e.standby_watch_tick()
+    e.client.approve_standby.assert_awaited_once()
+    e.client.feed.assert_not_awaited()

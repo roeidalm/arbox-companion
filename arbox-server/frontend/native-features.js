@@ -120,7 +120,7 @@
     }, {once: true}));
   }
 
-  function mount({document, host, mount: target = document.body, getStudio, request, confirm, toast, canWrite = () => true}) {
+  function mount({document, host, mount: target = document.body, getStudio, request, confirm, toast, onFriendsChanged, canWrite = () => true}) {
     const buttons = element(document, 'div', undefined, 'dialog-actions');
     if (host) {
       host.replaceChildren(element(document, 'h2', 'החשבון באפליקציית הסטודיו'));
@@ -138,6 +138,7 @@
       const content = element(document, 'div'), status = element(document, 'p', 'טוען…', 'hint'); status.setAttribute('role', 'status');
       dialog.append(heading, close);
       const current = () => currentDialog === dialog && dialog.open && getStudio() === studio;
+      let friendsChanged = false;
       if (kind === 'shop') {
         dialog.className += ' native-pass-shop';
         const owned = element(document, 'section'), inventory = element(document, 'div');
@@ -628,9 +629,44 @@
           }
           for (const row of rows) {
             const item = element(document, 'article', undefined, 'native-item');
-            item.append(element(document, 'strong', row.name || row.title || 'עדכון'));
+            const name = element(document, 'strong', row.name || row.title || 'עדכון'); item.append(name);
             if (kind === 'friends') {
               item.append(element(document, 'p', relationLabels[row.status] || '', 'hint'));
+              if (canWrite() && (['friends','sent','received'].includes(row.status) || row.nickname)) {
+                const edit = element(document,'button','עריכת כינוי'); edit.type = 'button';
+                edit.setAttribute('aria-label',`עריכת כינוי · ${row.name}`);
+                const form = element(document,'form',undefined,'native-nickname-editor'); form.hidden = true;
+                const label = element(document,'label','כינוי אישי'), input = element(document,'input');
+                const original = row.original_name || row.name;
+                input.type = 'text'; input.dir = 'auto'; input.maxLength = 60;
+                input.value = row.nickname || ''; input.placeholder = original;
+                input.setAttribute('aria-label',`כינוי אישי · ${original}`); label.append(input);
+                const save = element(document,'button','שמירת כינוי','primary'); save.type = 'submit';
+                const reset = element(document,'button','חזרה לשם מהאפליקציה'); reset.type = 'button'; reset.disabled = !row.nickname;
+                const feedback = element(document,'p','','hint'); feedback.setAttribute('role','status');
+                const saveNickname = async value => {
+                  if (!current() || version !== sequence || !canWrite() || save.disabled) return;
+                  input.disabled = save.disabled = reset.disabled = true;
+                  try {
+                    const result = await request(`/api/community/friends/${row.id}/nickname`,studio,
+                      {method:'PUT',body:JSON.stringify({nickname:value})});
+                    if (!current() || version !== sequence) return;
+                    if (result.studio_id !== studio || result.user_id !== row.id) throw Error('החיבור השתנה. רעננו את הרשימה');
+                    row.nickname = result.nickname; row.name = result.nickname || original;
+                    name.textContent = row.name; input.value = result.nickname || '';
+                    edit.setAttribute('aria-label',`עריכת כינוי · ${row.name}`);
+                    feedback.textContent = result.nickname ? 'הכינוי נשמר' : 'השם מהאפליקציה מוצג שוב';
+                    friendsChanged = true;
+                  } catch(error) {if (current() && version === sequence) feedback.textContent = error.message;}
+                  finally {if(current() && version === sequence) {input.disabled = save.disabled = false; reset.disabled = !row.nickname;}}
+                };
+                form.onsubmit = event => {event.preventDefault(); return saveNickname(input.value);};
+                reset.onclick = () => saveNickname('');
+                edit.onclick = () => {form.hidden = !form.hidden; if (!form.hidden) input.focus?.();};
+                form.append(label,element(document,'p',`השם באפליקציה: ${original}`,'hint'),
+                  element(document,'p','הכינוי אישי ומופיע אצלך גם בלוח ובהתראות על אימון משותף. שמירת שדה ריק מחזירה לשם מהאפליקציה.','hint'),save,reset,feedback);
+                item.append(edit,form);
+              }
               for (const action of canWrite() ? row.actions || [] : []) {
                 if (!actionLabels[action]) continue;
                 const button = element(document, 'button', actionLabels[action]);
@@ -664,7 +700,10 @@
       if (kind === 'notifications') dialog.append(element(document, 'p', 'מרכז העדכונים של Arbox. זהו רענון מהשרת; התראות לטלפון נשלחות דרך הערוצים שהגדרת.', 'hint'));
       const refresh = element(document, 'button', 'רענון'); refresh.onclick = () => load();
       dialog.append(status, content, refresh); target.append(dialog);
-      dialog.addEventListener('close', () => {sequence++; content.replaceChildren(); dialog.remove(); if (currentDialog === dialog) currentDialog = null;}, {once: true});
+      dialog.addEventListener('close', () => {
+        sequence++; content.replaceChildren(); dialog.remove(); if (currentDialog === dialog) currentDialog = null;
+        if (friendsChanged && getStudio() === studio) Promise.resolve(onFriendsChanged?.()).catch(() => {});
+      }, {once: true});
       dialog.showModal(); await load();
     }
     for (const [kind, title] of [['friends', 'חברים'], ['notifications', 'מרכז התראות'], ['shop', 'חנות ומנויים'], ['policy', 'כשמתפנה מקום בהמתנה'], ['diagnostics', 'אבחון המתנה והתראות']]) {

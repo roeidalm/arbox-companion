@@ -254,6 +254,10 @@ async def schedule_attendees(schedule_id: int, request: Request,
             uid = person.get('user_id')
             if uid in known:
                 person['friendship'] = {k:known[uid][k] for k in ('status','actions')}
+        from .friends import display_names
+        named = await display_names(s.rules_engine, result['attendees'], id_field='user_id')
+        result['attendees'] = [display if display['nickname'] else original
+                               for original, display in zip(result['attendees'], named)]
     return result
 
 

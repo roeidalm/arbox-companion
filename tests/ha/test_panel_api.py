@@ -53,6 +53,7 @@ class PanelTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_invoice_preferences_and_cleanup_are_fixed_scoped_actions(self):
         actions=[('friend_preferences','PUT','/community/friends/preferences',{'notify_shared_classes':False},{'notify_shared_classes':False}),
+                 ('friend_nickname','PUT','/community/friends/42/nickname',{'user_id':42,'nickname':'גל'},{'nickname':'גל'}),
                  ('receipt_policy','PUT','/community/receipts/policy',{'auto_save':True},{'auto_save':True}),
                  ('receipt_refresh','POST','/community/receipts/refresh',{},{}),
                  ('receipt_source','POST','/community/receipts/source',{'source_id':'a'*32,'action':'download_only'},{'source_id':'a'*32,'action':'download_only'}),

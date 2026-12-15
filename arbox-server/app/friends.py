@@ -18,6 +18,24 @@ INTERVAL_MINUTES = 3
 FRESH_SECONDS = 10 * 60
 
 
+def nickname_key(engine):
+    # A personal name follows the same member across studios in this account.
+    identity = [engine.client.user_id, engine.client.email, engine.client.whitelabel]
+    return 'friend_nicknames:' + hashlib.sha256(json.dumps(identity).encode()).hexdigest()
+
+
+async def nicknames(engine):
+    return await engine.store.get_meta(nickname_key(engine)) or {}
+
+
+async def display_names(engine, rows, *, id_field='id'):
+    saved = await nicknames(engine)
+    return [{**row, 'original_name': row.get('original_name', row['name']),
+             'nickname': saved.get(str(row.get(id_field))),
+             'name': saved.get(str(row.get(id_field))) or row.get('original_name', row['name'])}
+            for row in rows]
+
+
 def positive(value):
     return type(value) is int and value > 0
 
@@ -85,7 +103,8 @@ async def observe(engine, rows, *, known=None):
     if not isinstance(rows, list):
         raise ArboxError('Unexpected schedule')
     known = known if known is not None else await catalog(engine)
-    accepted = {uid: row for uid, row in known.items() if row['status'] == 'friends'}
+    accepted = {row['id']: row for row in await display_names(engine, list(known.values()))
+                if row['status'] == 'friends'}
     key = scope(engine)
     previous = await engine.store.get_meta('friend_presence:' + key) or {}
     now = time.time()
@@ -135,7 +154,8 @@ async def annotate(engine, rows):
     key = scope(engine)
     cache = getattr(engine, '_friend_catalog', {}).get(key) or {}
     known = cache.get('rows', {})
-    accepted = {uid: row for uid, row in known.items() if row['status'] == 'friends'}
+    accepted = {row['id']: row for row in await display_names(engine, list(known.values()))
+                if row['status'] == 'friends'}
     saved = await engine.store.get_meta('friend_presence:' + key) or {}
     for row in rows:
         row.pop('friends', None)

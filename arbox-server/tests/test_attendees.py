@@ -71,9 +71,10 @@ def app():
     lock = ReentrantAsyncLock()
     app.state.syncer = SimpleNamespace(box_id=10, location_id=11, exclusive=lambda: lock)
     app.state.settings = SimpleNamespace(api_key="secret")
-    app.state.store = SimpleNamespace(get_session=AsyncMock(return_value={
+    app.state.store = SimpleNamespace(get_meta=AsyncMock(return_value=None),get_session=AsyncMock(return_value={
         "schedule_id": 42, "box_id": 10, "date": "2026-10-12"}))
-    app.state.client = SimpleNamespace(user_id=99, friend_relations=AsyncMock(return_value=[]),schedule_between=AsyncMock(return_value=[session()]))
+    app.state.client = SimpleNamespace(user_id=99, email='test@example.test', whitelabel='Test',friend_relations=AsyncMock(return_value=[]),schedule_between=AsyncMock(return_value=[session()]))
+    app.state.rules_engine=SimpleNamespace(client=app.state.client,store=app.state.store)
     app.include_router(router)
     return app
 

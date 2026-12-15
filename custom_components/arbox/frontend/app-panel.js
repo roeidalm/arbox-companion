@@ -8,7 +8,7 @@ import {calendarLinks} from './session-calendar.js?v=1';
 import {filterPicker, workoutSummary} from './filter-picker.js?v=2';
 import './attendees.js?v=5';
 import './cancel-confirmation.js?v=1';
-import './native-features.js?v=12';
+import './native-features.js?v=13';
 
 const TABS = [
   ["overview", "◈", "סקירה"],
@@ -268,7 +268,7 @@ export class ArboxAppPanel extends HTMLElement {
     const attendeesCSS = node('link'); attendeesCSS.rel = 'stylesheet';
     attendeesCSS.href = new URL('./attendees.css?v=3', import.meta.url).href;
     const nativeCSS = node('link'); nativeCSS.rel = 'stylesheet';
-    nativeCSS.href = new URL('./native-features.css?v=4', import.meta.url).href;
+    nativeCSS.href = new URL('./native-features.css?v=5', import.meta.url).href;
     this._attendees?.destroy();
     this.shadowRoot.replaceChildren(css, membershipCSS, attendeesCSS, nativeCSS, this._shell);
     this._attendees = globalThis.Attendees.create({document, mount: this.shadowRoot,
@@ -737,7 +737,7 @@ export class ArboxAppPanel extends HTMLElement {
     this._nativeFeatures = globalThis.ArboxNative.mount({document, mount:this.shadowRoot,
       getStudio:()=>this.context().studio_id, canWrite:()=>this.canWrite(),
       request:(path,studio,options)=>this.nativeRequest(path,studio,options),
-      confirm:message=>globalThis.confirm(message), toast:message=>this.toast(message)});
+      confirm:message=>globalThis.confirm(message), toast:message=>this.toast(message), onFriendsChanged:()=>this.load()});
     return friends ? this._nativeFeatures.openFriends() : this._nativeFeatures.openShop();
   }
   keepInline(editor) {
@@ -755,7 +755,7 @@ export class ArboxAppPanel extends HTMLElement {
     this._nativeFeatures = globalThis.ArboxNative.mount({document, host: nativeHost, mount: this.shadowRoot,
       getStudio: () => this.context().studio_id, canWrite: () => this.canWrite(),
       request: (path, studio, options) => this.nativeRequest(path, studio, options),
-      confirm: message => globalThis.confirm(message), toast: message => this.toast(message)});
+      confirm: message => globalThis.confirm(message), toast: message => this.toast(message), onFriendsChanged:()=>this.load()});
     this._content.append(node('p', 'פתחו מנוי כדי לראות ולערוך את סוגי השיעורים והמכסה שלו.', 'muted'));
     if (this.canWrite()) this._content.append(this.actionButton('רענון מנויים', 'membership_refresh', {}, {...this.context()}));
     for (const configured of this._data.membership_policies?.memberships || []) {
@@ -1096,7 +1096,7 @@ export class ArboxAppPanel extends HTMLElement {
     this.shadowRoot.append(d);
     d.showModal();
   }
-  async act(action, data, context, { close = true } = {}) {
+  async act(action, data, context, { close = true, refresh = true } = {}) {
     if (!this.canWrite()) throw new Error("אין הרשאה לביצוע פעולה.");
     if (this._writing) throw new Error("פעולה אחרת עדיין מתבצעת.");
     this._writing = true;
@@ -1116,7 +1116,7 @@ export class ArboxAppPanel extends HTMLElement {
             ? "ignore_vacation"
             : "confirm_over_quota";
         this.confirm(response.conflict, () =>
-          this.act(action, { ...data, [flag]: true }, context, { close }),
+          this.act(action, { ...data, [flag]: true }, context, { close, refresh }),
         );
         return response;
       }
@@ -1124,8 +1124,7 @@ export class ArboxAppPanel extends HTMLElement {
         throw new Error(response.error || "הפעולה לא הושלמה.");
       if (close) { this._dialog?.close(); this.closeInline(); }
       this.toast(action === "google_calendar_sync" ? "הסנכרון עם Google הושלם" : response.quota_note || "השינוי נשמר");
-      await this._loading;
-      await this.load();
+      if (refresh) { await this._loading; await this.load(); }
       return response;
     } catch (error) {
       let detail = error.message;
@@ -1143,7 +1142,7 @@ export class ArboxAppPanel extends HTMLElement {
           "תנאי הביטול השתנו: זהו כעת ביטול מאוחר שעלול להיחשב כניסה במנוי. לבטל בכל זאת?",
           () =>
             this.act(action, { ...data, late_cancel: true }, context, {
-              close,
+              close, refresh,
             }),
         );
         return;
@@ -1202,6 +1201,13 @@ export class ArboxAppPanel extends HTMLElement {
     }
     if (url.pathname === '/api/community/friends/preferences' && options.method === 'PUT')
       return this.act('friend_preferences',JSON.parse(options.body),this.context(),{close:false});
+    const nickname = url.pathname.match(/^\/api\/community\/friends\/(\d+)\/nickname$/);
+    if (nickname && options.method === 'PUT') {
+      const result = await this.act('friend_nickname',{user_id:Number(nickname[1]),...JSON.parse(options.body)},this.context(),{close:false,refresh:false});
+      if (entry !== this._entry.entry_id || studio !== this.context().studio_id || result.studio_id !== studio)
+        throw Error('החיבור השתנה. פתחו את החלון מחדש');
+      return result;
+    }
     if (url.pathname === '/api/standby-policy') {
       if (options.method === 'PUT')
         return this.act('standby_policy_save', JSON.parse(options.body), this.context(), {close: false});

@@ -88,6 +88,34 @@ timestamps. HA viewing rights do not authorize friendship changes. Public schedu
 reads do not receive personal friend annotations. Per-studio shared-class alerts
 can be disabled in the manager without changing notification channel settings.
 
+## Sending a class invitation to a selected friend
+
+The archived Moveom 7.2.0 bytecode has a separate invitation action:
+function **30628**, offsets `0xda–0x170`, calls
+`POST userToUser/schedule/invite` with exactly `schedule_id` and
+`friend_users_id`. It chooses the other member's person id from the friend
+connection, never the connection or booking id. The native invitation list marks
+visible booked friends unavailable for another invitation. The invitation is
+separate from registration and does not reserve a place or consume a card.
+
+Recovered excerpts were parsed as inert JavaScript by REA on 15 December 2026:
+`ev_055a503d7e22cd850c3c79a27c8cfccccbdcfea0fdc219888d20afa5947f27bd`.
+The source is a decompilation, not original source; semantic graph coverage is
+partial and no runtime send or recipient delivery is established by this
+analysis. The endpoint and two request fields were checked against the
+disassembly. The native consumer accepts `OK` or HTTP-success null; an error,
+transport uncertainty or unknown response must not be presented as delivery.
+
+Companion offers an unselected, single-friend picker showing personal nicknames.
+The server rechecks the future class identity, current studio and accepted
+friendship before sending. Visible booked friends are disabled, while hidden
+rosters do not disclose attendance. A persisted claim prevents another send to
+the same friend and exact occurrence after a duplicate click, timeout or restart.
+HA read access does not authorize sending. Invitations require the user's own
+explicit recipient selection and send action; implementation tests mock the
+upstream write and do not message real friends. Provider acceptance is distinct
+from delivery to the recipient's device or their eventual registration.
+
 ## Notifications
 
 Observed: `messagesCenter` and `messagesCenter/count` are separate GET endpoints

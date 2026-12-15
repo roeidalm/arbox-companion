@@ -131,7 +131,7 @@
       currentDialog?.close();
       const studio = getStudio(), dialog = element(document, 'dialog'); currentDialog = dialog;
       dialog.dir = 'rtl'; dialog.className = 'native-dialog';
-      const titles = {friends: 'חברים', notifications: 'מרכז ההתראות של Arbox', shop: 'החנות של הסטודיו', diagnostics: 'אבחון המתנה והתראות', policy: session ? 'אישור מקום בשיעור הזה' : 'כשמתפנה מקום בהמתנה'};
+      const titles = {invite:'הזמנת חבר לשיעור', friends: 'חברים', notifications: 'מרכז ההתראות של Arbox', shop: 'החנות של הסטודיו', diagnostics: 'אבחון המתנה והתראות', policy: session ? 'אישור מקום בשיעור הזה' : 'כשמתפנה מקום בהמתנה'};
       dialog.setAttribute('aria-label', titles[kind]);
       const heading = element(document, 'h2', titles[kind]), close = element(document, 'button', 'סגירה');
       close.onclick = () => dialog.close();
@@ -139,6 +139,67 @@
       dialog.append(heading, close);
       const current = () => currentDialog === dialog && dialog.open && getStudio() === studio;
       let friendsChanged = false;
+      if (kind === 'invite') {
+        dialog.className += ' native-friend-invite';
+        const meta=element(document,'p','','hint'), search=element(document,'input');
+        search.type='search';search.placeholder='חיפוש חבר לפי שם או כינוי';search.maxLength=100;
+        search.value='';
+        search.setAttribute('aria-label','חיפוש חבר להזמנה');
+        const selectedText=element(document,'p','יש לבחור חבר אחד לשליחת ההזמנה'), send=element(document,'button','שליחת הזמנה','primary');
+        send.type='button';send.disabled=true;
+        let data=null, selected=null, busy=false, version=0;
+        const resetSelection=()=>{selected=null;send.disabled=true;send.textContent='שליחת הזמנה';selectedText.textContent='יש לבחור חבר אחד לשליחת ההזמנה';};
+        const renderFriends=()=>{
+          content.replaceChildren();
+          const query=search.value.trim().toLocaleLowerCase();
+          const rows=(data?.friends || []).filter(row=>(row.name+' '+(row.original_name || '')).toLocaleLowerCase().includes(query));
+          for(const row of rows) {
+            const label=element(document,'label',undefined,'native-option'), radio=element(document,'input');
+            radio.type='radio';radio.name='class-invite-friend';radio.value=String(row.id);
+            radio.disabled=busy || !canWrite() || row.can_invite !== true;
+            const copy=element(document,'span');copy.append(element(document,'strong',row.name));
+            const states={booked:'כבר רשום/ה לשיעור',sent:'כבר נשלחה הזמנה',unconfirmed:'אין אישור לשליחה קודמת; לא נשלח שוב'};
+            if(states[row.invite_state])copy.append(element(document,'small',states[row.invite_state],'hint'));
+            radio.onchange=()=>{
+              if(!current() || !canWrite() || busy || radio.disabled || !radio.checked)return;
+              selected=row;selectedText.textContent='ההזמנה תישלח ל־'+row.name;
+              send.textContent='שליחת הזמנה ל־'+row.name;send.disabled=false;
+            };
+            label.append(radio,copy);content.append(label);
+          }
+          if(!rows.length)content.append(element(document,'p',data?.friends?.length ? 'לא נמצאו חברים בשם הזה' : 'אין עדיין חברים מאושרים להזמנה. אפשר להוסיף ולאשר חברים בניהול החברים.','hint'));
+        };
+        const load=async()=>{
+          const revision=++version;resetSelection();data=null;content.replaceChildren();status.textContent='טוען את השיעור והחברים…';
+          try {
+            const response=await request(`/api/schedule/${session.schedule_id}/friend-invites`,studio);
+            if(!current() || revision !== version)return;
+            if(response.studio_id !== studio || response.schedule_id !== session.schedule_id)throw Error('החיבור או השיעור השתנו. פתחו מחדש');
+            data=response;const item=response.session || {};
+            meta.textContent=[item.category_name,item.date,(item.start_time || '').slice(0,5),item.coach_name].filter(Boolean).join(' · ');
+            renderFriends();status.textContent=canWrite() ? '' : 'החשבון מוגדר לצפייה בלבד';
+          } catch(error){if(current() && revision === version)status.textContent=error.message;}
+        };
+        search.oninput=()=>{if(busy)return;resetSelection();renderFriends();};
+        send.onclick=async()=>{
+          if(!current() || !canWrite() || busy || send.disabled || !selected || !data)return;
+          const recipient=selected;busy=true;send.disabled=true;search.disabled=true;
+          for(const input of content.querySelectorAll?.('input') || [])input.disabled=true;
+          try {
+            const result=await request(`/api/schedule/${session.schedule_id}/friend-invites`,studio,{method:'POST',body:JSON.stringify({friend_user_id:recipient.id,occurrence_token:data.occurrence_token})});
+            if(!current())return;
+            if(result.studio_id !== studio || result.schedule_id !== session.schedule_id || result.friend_user_id !== recipient.id || !['sent','unconfirmed'].includes(result.state))throw Error('לא התקבל אישור תקין לשליחה. רעננו את הרשימה לפני ניסיון נוסף');
+            recipient.invite_state=result.state;recipient.can_invite=false;
+            resetSelection();renderFriends();status.textContent=result.message;
+          } catch(error){
+            if(current()){await load();if(current())status.textContent=error.message+' · לא בוצע ניסיון שליחה נוסף';}
+          } finally {if(current()){busy=false;search.disabled=false;resetSelection();renderFriends();}}
+        };
+        const refresh=element(document,'button','רענון רשימת החברים');refresh.type='button';refresh.onclick=()=>{if(!busy)return load();};
+        dialog.append(meta,element(document,'p','הזמנה לחבר אחד שתבחר. החבר יוכל לבחור אם להירשם באפליקציית הסטודיו.','hint'),search,content,selectedText,send,status,refresh);
+        dialog.addEventListener('close',()=>{version++;dialog.remove();if(currentDialog === dialog)currentDialog=null;},{once:true});
+        target.append(dialog);dialog.showModal();await load();return;
+      }
       if (kind === 'shop') {
         dialog.className += ' native-pass-shop';
         const owned = element(document, 'section'), inventory = element(document, 'div');
@@ -712,6 +773,7 @@
     return {close: () => currentDialog?.close(), isOpen: () => currentDialog?.open === true,
       openShop: () => open('shop'),
       openFriends: () => open('friends'),
+      openInvite: session => open('invite', session),
       openPolicy: session => open('policy', session)};
   }
   function openStandbyPolicy(options) {

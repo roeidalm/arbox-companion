@@ -394,6 +394,61 @@ test('personal nickname edits save the exact friend and clearing restores the or
   ui.close();assert.equal(changed,1);
 });
 
+test('class invitations require an explicit exact friend choice and send only one native invitation',async()=>{
+  const doc=document(),calls=[];
+  const rows=[{id:42,name:'גל',original_name:'Native A',can_invite:true,invite_state:'ready'},
+    {id:45,name:'גל',original_name:'Native B',can_invite:true,invite_state:'ready'},
+    {id:46,name:'Booked',can_invite:false,invite_state:'booked'}];
+  const data={studio_id:10,schedule_id:701,occurrence_token:'a'.repeat(32),session:{category_name:'Movement',date:'2026-12-20',start_time:'18:30'},friends:rows};
+  const pending=deferred();
+  const ui=mount({document:doc,getStudio:()=>10,request:async(path,studio,options)=>{
+    calls.push({path,studio,options});return options?.method==='POST' ? pending.promise : data;
+  }});
+  await ui.openInvite({schedule_id:701});
+  let nodes=descend(doc.body),radios=nodes.filter(n=>n.type==='radio'),send=nodes.find(n=>n.textContent==='שליחת הזמנה');
+  assert.equal(radios.length,3);assert.ok(radios.every(n=>!n.checked));assert.equal(radios[2].disabled,true);
+  assert.equal(send.disabled,true);await send.onclick();assert.equal(calls.length,1);
+  radios[1].checked=true;radios[1].onchange();assert.equal(send.textContent,'שליחת הזמנה ל־גל');
+  const submitted=send.onclick();await send.onclick();assert.equal(calls.length,2);
+  assert.deepEqual(calls[1],{path:'/api/schedule/701/friend-invites',studio:10,options:{method:'POST',body:JSON.stringify({friend_user_id:45,occurrence_token:'a'.repeat(32)})}});
+  pending.resolve({studio_id:10,schedule_id:701,friend_user_id:45,state:'sent',message:'Arbox accepted'});await submitted;
+  nodes=descend(doc.body);radios=nodes.filter(n=>n.type==='radio');
+  assert.equal(radios.find(n=>n.value==='45').disabled,true);assert.equal(radios.find(n=>n.value==='42').disabled,false);
+  assert.equal(send.disabled,true);assert.ok(nodes.some(n=>n.textContent==='Arbox accepted'));
+});
+
+test('invitation search clears a prior choice and read-only or switched-studio users cannot send',async()=>{
+  const response={studio_id:10,schedule_id:701,occurrence_token:'a'.repeat(32),session:{},friends:[{id:42,name:'Alias',can_invite:true,invite_state:'ready'}]};
+  const doc=document(),calls=[];let studio=10,write=true;
+  const ui=mount({document:doc,getStudio:()=>studio,canWrite:()=>write,request:async(...args)=>{calls.push(args);return response;}});
+  await ui.openInvite({schedule_id:701});
+  let nodes=descend(doc.body),radio=nodes.find(n=>n.type==='radio'),send=nodes.find(n=>n.textContent==='שליחת הזמנה');
+  radio.checked=true;radio.onchange();assert.equal(send.disabled,false);
+  const search=nodes.find(n=>n.type==='search');search.value='Another';search.oninput();assert.equal(send.disabled,true);
+  search.value='';search.oninput();radio=descend(doc.body).find(n=>n.type==='radio');radio.checked=true;radio.onchange();
+  studio=11;await send.onclick();assert.equal(calls.length,1);
+  ui.close();studio=10;write=false;await ui.openInvite({schedule_id:701});
+  nodes=descend(descend(doc.body).find(n=>n.tagName==='dialog' && n.open));assert.ok(nodes.filter(n=>n.type==='radio').every(n=>n.disabled));
+  await nodes.find(n=>n.textContent==='שליחת הזמנה').onclick();assert.equal(calls.length,2);
+});
+
+test('uncertain invitation acknowledgement disables resending and stale previews cannot select a recipient',async()=>{
+  const doc=document();let studio=10;
+  const data={studio_id:10,schedule_id:701,occurrence_token:'a'.repeat(32),session:{},friends:[{id:42,name:'Friend',can_invite:true,invite_state:'ready'}]};
+  const ui=mount({document:doc,getStudio:()=>studio,request:async(path,target,options)=>options?.method==='POST'
+    ? {studio_id:10,schedule_id:701,friend_user_id:42,state:'unconfirmed',message:'No second attempt'} : data});
+  await ui.openInvite({schedule_id:701});
+  const radio=descend(doc.body).find(n=>n.type==='radio');radio.checked=true;radio.onchange();
+  await descend(doc.body).find(n=>n.textContent==='שליחת הזמנה ל־Friend').onclick();
+  assert.equal(descend(doc.body).find(n=>n.type==='radio').disabled,true);
+  assert.ok(descend(doc.body).some(n=>n.textContent==='No second attempt'));
+  ui.close();const pending=deferred();
+  const stale=mount({document:doc,getStudio:()=>studio,request:()=>pending.promise});
+  const opening=stale.openInvite({schedule_id:701});studio=11;pending.resolve(data);await opening;
+  assert.equal(descend(doc.body).filter(n=>n.open).length,1);
+  assert.equal(descend(doc.body).filter(n=>n.tagName==='dialog' && n.open).flatMap(descend).some(n=>n.type==='radio'),false);
+});
+
 test('view-only nickname controls are absent and stale studio saves cannot change visible names', async () => {
   const response={studio_id:10,friends:[{id:42,name:'Native',original_name:'Native',status:'friends',actions:[]}]};
   const doc=document(),host=new Element('section');

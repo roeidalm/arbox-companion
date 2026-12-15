@@ -377,3 +377,20 @@ test('nickname editing uses a fixed HA action and preserves the open editor unti
   await assert.rejects(panel.nativeRequest('/api/community/friends/42/nickname',7,{method:'PUT',body:JSON.stringify({nickname:''})}));
   assert.equal(calls.length,1);
 });
+
+test('class invitations use scoped HA reads and one explicit action without generic success toasts or editor reload',async()=>{
+  const {panel,calls}=harness();panel._currentContext={studio_id:7};let loads=0,toasts=0;
+  panel.load=async()=>{loads++;};panel.toast=()=>{toasts++;};
+  panel._hass.callWS=async msg=>{calls.push(msg);return msg.type==='arbox/panel/read'
+    ? {context:{studio_id:7},data:{studio_id:7,schedule_id:701,friends:[]}}
+    : {studio_id:7,schedule_id:701,friend_user_id:42,state:'unconfirmed'};};
+  await panel.nativeRequest('/api/schedule/701/friend-invites',7);
+  await panel.nativeRequest('/api/schedule/701/friend-invites',7,{method:'POST',body:JSON.stringify({friend_user_id:42,occurrence_token:'a'.repeat(32)})});
+  assert.equal(loads,0);assert.equal(toasts,0);
+  assert.equal(calls[0].resource,'friend_invite_options');assert.equal(calls[0].params.studio_id,7);
+  assert.equal(calls[1].action,'friend_invite');assert.equal(calls[1].data.friend_user_id,42);assert.equal(calls[1].data.schedule_id,701);
+  await assert.rejects(panel.nativeRequest('/api/schedule/701/friend-invites',8),/הסטודיו השתנה/);
+  panel._entry.can_write=false;
+  await assert.rejects(panel.nativeRequest('/api/schedule/701/friend-invites',7,{method:'POST',body:JSON.stringify({friend_user_id:42,occurrence_token:'a'.repeat(32)})}));
+  assert.equal(calls.length,2);
+});

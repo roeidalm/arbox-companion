@@ -8,7 +8,7 @@ import {calendarLinks} from './session-calendar.js?v=1';
 import {filterPicker, workoutSummary} from './filter-picker.js?v=2';
 import './attendees.js?v=5';
 import './cancel-confirmation.js?v=1';
-import './native-features.js?v=13';
+import './native-features.js?v=14';
 
 const TABS = [
   ["overview", "◈", "סקירה"],
@@ -270,7 +270,7 @@ export class ArboxAppPanel extends HTMLElement {
     const attendeesCSS = node('link'); attendeesCSS.rel = 'stylesheet';
     attendeesCSS.href = new URL('./attendees.css?v=3', import.meta.url).href;
     const nativeCSS = node('link'); nativeCSS.rel = 'stylesheet';
-    nativeCSS.href = new URL('./native-features.css?v=5', import.meta.url).href;
+    nativeCSS.href = new URL('./native-features.css?v=6', import.meta.url).href;
     this._attendees?.destroy();
     this.shadowRoot.replaceChildren(css, membershipCSS, attendeesCSS, nativeCSS, this._shell);
     this._attendees = globalThis.Attendees.create({document, mount: this.shadowRoot,
@@ -627,8 +627,11 @@ export class ArboxAppPanel extends HTMLElement {
       node("span", label, `badge ${cls}`),
       node("span", "‹", "chevron"),
     );
-    if (withRoster) card.append(main, this.attendeesButton(s,
-      `👥 ${s.registered ?? '—'}/${s.max_users ?? '—'} רשומים${s.free > 0 ? ` · ${s.free} פנויים` : ''} ›`));
+    if (withRoster) {
+      card.append(main, this.attendeesButton(s,
+        `👥 ${s.registered ?? '—'}/${s.max_users ?? '—'} רשומים${s.free > 0 ? ` · ${s.free} פנויים` : ''} ›`));
+      const invite=this.inviteFriendButton(s);if(invite)card.append(invite);
+    }
     if (this._tab === "journal") {
       card.classList.add("journal-card");
       const details = node("div", null, "journal-preview");
@@ -708,6 +711,7 @@ export class ArboxAppPanel extends HTMLElement {
     if (planning && !['ready', 'free_pending'].includes(planning.state)) card.append(node('p', planning.reason, 'mine-reason warning'));
     const actions = node('div', null, 'mine-actions');
     actions.append(this.attendeesButton(s));
+    const invite=this.inviteFriendButton(s);if(invite)actions.append(invite);
     if (s.user_booked == null) actions.append(this.standbyPolicyButton(s));
     const entry = this._entry.entry_id, studio = this.context().studio_id;
     if (!s.automation_skipped) actions.append(calendarLinks(s, async () => {
@@ -1101,7 +1105,7 @@ export class ArboxAppPanel extends HTMLElement {
     this.shadowRoot.append(d);
     d.showModal();
   }
-  async act(action, data, context, { close = true, refresh = true } = {}) {
+  async act(action, data, context, { close = true, refresh = true, quiet = false } = {}) {
     if (!this.canWrite()) throw new Error("אין הרשאה לביצוע פעולה.");
     if (this._writing) throw new Error("פעולה אחרת עדיין מתבצעת.");
     this._writing = true;
@@ -1121,14 +1125,14 @@ export class ArboxAppPanel extends HTMLElement {
             ? "ignore_vacation"
             : "confirm_over_quota";
         this.confirm(response.conflict, () =>
-          this.act(action, { ...data, [flag]: true }, context, { close, refresh }),
+          this.act(action, { ...data, [flag]: true }, context, { close, refresh, quiet }),
         );
         return response;
       }
       if (response.ok === false || (action === "google_calendar_sync" && response.error))
         throw new Error(response.error || "הפעולה לא הושלמה.");
       if (close) { this._dialog?.close(); this.closeInline(); }
-      this.toast(action === "google_calendar_sync" ? "הסנכרון עם Google הושלם" : response.quota_note || "השינוי נשמר");
+      if(!quiet)this.toast(action === "google_calendar_sync" ? "הסנכרון עם Google הושלם" : response.quota_note || "השינוי נשמר");
       if (refresh) { await this._loading; await this.load(); }
       return response;
     } catch (error) {
@@ -1147,7 +1151,7 @@ export class ArboxAppPanel extends HTMLElement {
           "תנאי הביטול השתנו: זהו כעת ביטול מאוחר שעלול להיחשב כניסה במנוי. לבטל בכל זאת?",
           () =>
             this.act(action, { ...data, late_cancel: true }, context, {
-              close, refresh,
+              close, refresh, quiet,
             }),
         );
         return;
@@ -1175,6 +1179,18 @@ export class ArboxAppPanel extends HTMLElement {
     } catch (error) { this.toast(error.message); }
     finally { this._cancelPreparing = false; }
   }
+  inviteFriendButton(s) {
+    if(!this.canWrite() || !s.date || s.date < this.studioNow().slice(0,10) || s.booking_option === 'past' || s.status === 'cancelled_studio')return null;
+    const entry=this._entry.entry_id, studio=this.context().studio_id;
+    return button('הזמנת חבר',()=>{
+      if(entry !== this._entry.entry_id || studio !== this.context().studio_id || !this.canWrite())return;
+      this._nativeFeatures?.close();
+      this._nativeFeatures=globalThis.ArboxNative.mount({document,mount:this.shadowRoot,
+        getStudio:()=>this.context().studio_id,canWrite:()=>entry === this._entry.entry_id && this.canWrite(),
+        request:(path,target,options)=>this.nativeRequest(path,target,options)});
+      return this._nativeFeatures.openInvite(s);
+    },'invite-friend-button');
+  }
   standbyPolicyButton(s) {
     const entry = this._entry.entry_id, studio = this.context().studio_id;
     return button('אישור מקום בהמתנה', () => {
@@ -1190,6 +1206,14 @@ export class ArboxAppPanel extends HTMLElement {
     const entry = this._entry.entry_id;
     if (studio !== this.context().studio_id) throw Error('הסטודיו השתנה. פתחו את החלון מחדש');
     const url = new URL(path, 'http://arbox.invalid');
+    const invitation=url.pathname.match(/^\/api\/schedule\/(\d+)\/friend-invites$/);
+    if(invitation) {
+      const result=options.method === 'POST'
+        ? await this.act('friend_invite',{schedule_id:Number(invitation[1]),...JSON.parse(options.body)},this.context(),{close:false,refresh:false,quiet:true})
+        : (await this.read('friend_invite_options',{studio_id:studio,schedule_id:Number(invitation[1])})).data;
+      if(entry !== this._entry.entry_id || studio !== this.context().studio_id || result.studio_id !== studio)throw Error('החיבור השתנה. פתחו את החלון מחדש');
+      return result;
+    }
     const classPolicy = url.pathname.match(/^\/api\/schedule\/(\d+)\/standby-policy$/);
     if (classPolicy) {
       if (options.method === 'PUT')
@@ -1455,6 +1479,7 @@ export class ArboxAppPanel extends HTMLElement {
       node("p", s.registration_note || ""),
     );
     if (s.user_booked == null) body.append(this.standbyPolicyButton(s));
+    const invite=this.inviteFriendButton(s);if(invite)body.append(invite);
     if (!this.canWrite()) {
       body.append(node("p", "החשבון שלך מוגדר לצפייה בלבד.", "muted"));
       return;

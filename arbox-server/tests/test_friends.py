@@ -64,11 +64,16 @@ def observe(client,feed,row):
 
 def test_shared_class_notification_is_seeded_once_and_deduplicated_across_restart_and_rejoining(client,booking,feed):
     s,people,lookup,write,send=feed
-    row={**booking.raw,'user_booked':77,'registered':1,'booked_users':[{'id':99,'full_name':'Me'}]}
+    row={**booking.raw,'coach':{'id':7,'first_name':'גל','last_name':'בן יצחק'},
+         'user_booked':77,'registered':1,'booked_users':[{'id':99,'full_name':'Me'}]}
     observe(client,feed,row);send.assert_not_awaited()
     row['booked_users']=[{'id':42,'full_name':'Friend 42','schedule_user_id':777,'is_user':True}]
     observe(client,feed,row);assert send.await_count==1
     assert 'Friend 42' in send.call_args.args[0] and send.call_args.kwargs['kind']=='studio'
+    from datetime import date
+    day = date.fromisoformat(row['date'])
+    weekday = ['שני','שלישי','רביעי','חמישי','שישי','שבת','ראשון'][day.weekday()]
+    assert f'{weekday} {day.day}.{day.month} · 18:30 · Movement · גל בן יצחק' in send.call_args.args[0]
     observe(client,feed,row);assert send.await_count==1
     s.rules_engine._friend_catalog={}
     observe(client,feed,{**row,'booked_users':[{'id':99,'full_name':'Me'}]})

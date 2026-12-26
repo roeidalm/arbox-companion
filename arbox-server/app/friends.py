@@ -100,6 +100,9 @@ async def preference(engine):
 
 async def observe(engine, rows, *, known=None):
     """Consume a verified schedule read, holding the shared studio lock."""
+    from .rules import fmt_class
+    from .store import flatten_session
+
     if not isinstance(rows, list):
         raise ArboxError('Unexpected schedule')
     known = known if known is not None else await catalog(engine)
@@ -140,9 +143,8 @@ async def observe(engine, rows, *, known=None):
         return
     for row, uid, fingerprint in notices:
         person = accepted[uid]['name']
-        category = (row.get('box_categories') or {}).get('name') or 'האימון'
-        message = (f"{person} נרשם/ה גם לאימון שלך 👥\n{category}\n"
-                   f"{row['date']} · {str(row.get('time') or '')[:5]}")
+        session = flatten_session(row, box_id=engine.syncer.box_id)
+        message = f"{person} נרשם/ה גם לאימון שלך 👥\n{fmt_class(session)}"
         # One notice per accepted friend and exact class occurrence, including
         # after restart, cancellation/rejoining, and repeated polling.
         await send_notice(engine, 'friend_joined_class', f'{key}:{fingerprint}:{uid}', message,

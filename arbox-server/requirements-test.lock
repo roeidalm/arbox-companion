@@ -209,9 +209,9 @@ anyio==4.16.0 \
     #   httpx2
     #   starlette
     #   watchfiles
-apscheduler==3.11.3 \
-    --hash=sha256:bbeb2ec02d23d3c06a6c07ed7f0f3939ada6680eb121fae809a69bb42c537a30 \
-    --hash=sha256:cd2fcc9330039a81a5893472ad49facf23a6d5604cbe1d918c835c6de7834d5a
+apscheduler==3.11.4 \
+    --hash=sha256:057fc1520780346156f980dfb74e67ac37a447f09ae0502d0acf814b2d157ed8 \
+    --hash=sha256:3f2382b3159137bd690363b816a44e8055f0a71b9365abe092d5883f9e1c9ab9
     # via
     #   -c requirements.lock
     #   -r requirements.txt
@@ -286,9 +286,9 @@ discord-py==2.7.1 \
     # via
     #   -c requirements.lock
     #   -r requirements.txt
-fastapi==0.167.0 \
-    --hash=sha256:22199e232db1f211319e78da9a3eaea1ed18e1060d9c712d194f430a86cf68da \
-    --hash=sha256:824ab1a0aaed21e2bfea98c9e4b77e673d5d75a26e7e2d61c599319b822cd432
+fastapi==0.168.5 \
+    --hash=sha256:2abdef5085a70245d5e87ba742ef791abf14417879a9cd4471192712b967df64 \
+    --hash=sha256:7d3b4f4377ac398b9e5ccb4bce7aa51f59151b871c6589cb09d5f6ec13e49706
     # via
     #   -c requirements.lock
     #   -r requirements.txt
@@ -1179,9 +1179,9 @@ tzlocal==5.4.5 \
     # via
     #   -c requirements.lock
     #   apscheduler
-uvicorn==0.56.0 \
-    --hash=sha256:060a22a20146effda0dc29a84b500504a5645f357b796f2e53c075b39c3ca440 \
-    --hash=sha256:978b4f27e7959078085df9213cc290aa1e3eb03de47dbee9dc3522dbd861827d
+uvicorn==0.58.0 \
+    --hash=sha256:438461e63406d4d7688c70cfe5b83ac9bbb3dae0554e653fe4d154c64665603e \
+    --hash=sha256:fa388b2da85283ab6fe2d656cff2c5e067c510b10db907ef71b5903deca4c62f
     # via
     #   -c requirements.lock
     #   -r requirements.txt

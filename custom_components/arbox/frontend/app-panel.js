@@ -8,7 +8,7 @@ import {calendarLinks} from './session-calendar.js?v=1';
 import {filterPicker, workoutSummary} from './filter-picker.js?v=2';
 import './attendees.js?v=5';
 import './cancel-confirmation.js?v=1';
-import './native-features.js?v=14';
+import './native-features.js?v=15';
 
 const TABS = [
   ["overview", "◈", "סקירה"],
@@ -1210,6 +1210,13 @@ export class ArboxAppPanel extends HTMLElement {
     const entry = this._entry.entry_id;
     if (studio !== this.context().studio_id) throw Error('הסטודיו השתנה. פתחו את החלון מחדש');
     const url = new URL(path, 'http://arbox.invalid');
+    if (url.pathname === '/api/calendar/location') {
+      const result = options.method === 'PUT'
+        ? await this.act('calendar_location_save',JSON.parse(options.body),this.context(),{close:false,refresh:false,quiet:true})
+        : (await this.read('calendar_location',{studio_id:studio})).data;
+      if(entry!==this._entry.entry_id||studio!==this.context().studio_id||result.studio_id!==studio)throw Error('החיבור השתנה. פתחו מחדש');
+      return result;
+    }
     const invitation=url.pathname.match(/^\/api\/schedule\/(\d+)\/friend-invites$/);
     if(invitation) {
       const result=options.method === 'POST'

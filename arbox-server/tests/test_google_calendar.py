@@ -180,6 +180,42 @@ async def test_another_studio_success_does_not_hide_sync_failure(calendar):
     await calendar.sync()
     assert calendar.status()['error'] is None
 
+
+@pytest.mark.asyncio
+async def test_address_change_patches_same_event_and_does_not_leak_between_studios(calendar):
+    addresses = {}
+    calendar.engine.settings.calendar_address = lambda studio: addresses.get(studio, '')
+    calendar.engine.store.get_meta.return_value = {'studio_name':'Studio', 'address':'Original'}
+    writes = []
+    remote = {}
+    async def google(profile, method, path, **kwargs):
+        if method == 'GET':
+            return remote[path.rsplit('/', 1)[-1]]
+        writes.append((method, path, copy.deepcopy(kwargs.get('json'))))
+        if method == 'POST':
+            remote[kwargs['json']['id']] = copy.deepcopy(kwargs['json'])
+        elif method == 'PATCH':
+            remote[path.rsplit('/', 1)[-1]].update(kwargs['json'])
+        return {}
+    calendar.google = google
+    await calendar.sync()
+    first = writes[-1][2]['id']
+    addresses[73] = 'Personal street'
+    await calendar.sync()
+    assert writes[-1][0] == 'PATCH'
+    assert writes[-1][1].endswith('/' + first)
+    assert writes[-1][2]['location'] == 'Studio, Personal street'
+    calendar.engine.store.active_box_id = 74
+    await calendar.sync()
+    assert writes[-1][0] == 'POST'
+    assert writes[-1][2]['location'] == 'Studio, Original'
+    calendar.engine.store.active_box_id = 73
+    addresses.clear()
+    await calendar.sync()
+    assert writes[-1][0] == 'PATCH' and writes[-1][1].endswith('/' + first)
+    assert writes[-1][2]['location'] == 'Studio, Original'
+    assert sum(method == 'POST' for method, _, _ in writes) == 2
+
 @pytest.mark.asyncio
 async def test_oauth_account_change(calendar):
     q,cookie=begin(calendar);calendar.profile()['google_sub']='old'

@@ -3395,6 +3395,17 @@ async function loadProfile() {
     link("https://maps.google.com/?q=" + encodeURIComponent(s.address), s.address));
   if (s.phone) kvRow(st, "טלפון", link("tel:" + s.phone, s.phone));
   if (s.email) kvRow(st, "אימייל", link("mailto:" + s.email, s.email));
+  if (canAct()) {
+    const button=document.createElement('button');button.type='button';button.textContent='כתובת לזימונים';
+    button.onclick=()=>{
+      if(studio!==state.selectedStudioId||!canAct())return;
+      state.nativeFeatures?.close();
+      state.nativeFeatures=ArboxNative.mount({document,getStudio:()=>state.selectedStudioId,canWrite:()=>canAct(),
+        request:(path,target,options={})=>api(path,{...options,headers:{'X-Arbox-Studio-Id':String(target)}})});
+      return state.nativeFeatures.openCalendarLocation();
+    };
+    st.append(button);
+  }
   renderStudioPreferences(d, $('#studioManagement'));
 }
 

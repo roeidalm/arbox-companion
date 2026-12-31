@@ -131,6 +131,20 @@ new volume inherits the ownership from the image.
 Do it in this order — stop, chown, start — so the container never comes up
 against data it cannot read.
 
+## Studio address in calendar invitations
+
+Settings → Studio → **כתובת לזימונים** sets a personal calendar address for
+the selected studio. The same editor is available in the HA Studio tab. The
+preview includes the studio name; leaving the field empty, or choosing reset,
+restores the address supplied by Arbox. This changes calendar output only and
+does not modify the studio, booking location or upstream profile.
+
+The address applies to authenticated calendar exports, notification attachments,
+Google Calendar links, managed Google events and HA calendar entities. Managed
+Google events keep their existing IDs when their address changes. Files already
+imported manually need to be downloaded again. Anonymous public class links
+continue to use the studio's original address.
+
 ## Backup
 
 Everything worth keeping is in the `arbox-data` volume: credentials, settings,

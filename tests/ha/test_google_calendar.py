@@ -7,9 +7,23 @@ from homeassistant.exceptions import HomeAssistantError
 from custom_components.arbox.button import ArboxGoogleCalendarSyncButton
 from custom_components.arbox.sensor import ArboxGoogleCalendarSensor
 from custom_components.arbox.coordinator import ArboxCoordinator
+from custom_components.arbox.calendar import ArboxScheduleCalendar
 
 
 class GoogleCalendarTests(unittest.IsolatedAsyncioTestCase):
+    def test_calendar_entity_uses_updated_address_without_changing_times(self):
+        c=self.coordinator()
+        c.data.update(timezone='Asia/Jerusalem',calendar_location='Studio, Personal street',week=[{
+            'schedule_id':42,'date':'2026-12-31','start_time':'18:00','end_time':'19:00',
+            'category_name':'Movement','coach_name':'Coach'}])
+        entity=ArboxScheduleCalendar(c,'test')
+        event=entity._events()[0]
+        self.assertEqual(event.location,'Studio, Personal street')
+        self.assertEqual(event.start.hour,18)
+        self.assertEqual(event.start.utcoffset().total_seconds(),7200)
+        c.data['calendar_location']='Studio, Original street'
+        self.assertEqual(entity._events()[0].location,'Studio, Original street')
+
     def coordinator(self):
         return SimpleNamespace(data={'google_calendar': {'state':'active', 'enabled':True,
             'connected':True, 'last_sync':'2026-09-15T12:00:00+03:00', 'error':None,

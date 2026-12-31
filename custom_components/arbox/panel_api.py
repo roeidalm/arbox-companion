@@ -23,6 +23,7 @@ READS = {
     "vacations": ("/vacations", set()), "watchlist": ("/watchlist", set()),
     "membership_policies": ("/membership-policies", set()),
     "calendar_export": ("/calendar/export", {"schedule_id"}),
+    "calendar_location": ("/calendar/location", {"studio_id"}),
     "attendees": ("/schedule/{id}/attendees", {"schedule_id", "studio_id"}),
     "cancellation_preview": ("/schedule/{id}/cancellation", {"schedule_id", "studio_id"}),
     "registration_options": ("/schedule/{id}/registration-options", {"schedule_id", "studio_id"}),
@@ -39,6 +40,7 @@ READS = {
 }
 # Method, path, path identifier, permitted JSON fields. Identifiers must be integers.
 ACTIONS = {
+    "calendar_location_save": ("PUT", "/calendar/location", None, {"address"}),
     "google_calendar_sync": ("POST", "/calendar/google/sync", None, set()),
     "membership_refresh": ("POST", "/memberships/refresh", None, set()),
     "shop_refresh": ("POST", "/community/shop/refresh", None, set()),
@@ -188,7 +190,7 @@ async def ws_read(hass, connection, msg):
                 raise PanelError("invalid_input", "מזהה אימון או סטודיו לא תקין")
             path = path.format(id=params.pop("schedule_id"))
             expected_studio = params.pop("studio_id")
-        elif msg["resource"].startswith("community_") or msg["resource"] == "diagnostics":
+        elif msg["resource"].startswith("community_") or msg["resource"] in ("diagnostics", "calendar_location"):
             expected_studio = params.pop("studio_id", None)
             if type(expected_studio) is not int or expected_studio < 1:
                 raise PanelError("invalid_input", "מזהה סטודיו לא תקין")

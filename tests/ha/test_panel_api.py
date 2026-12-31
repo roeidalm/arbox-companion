@@ -28,6 +28,7 @@ class PanelTests(unittest.IsolatedAsyncioTestCase):
                 ('community_notifications', '/community/notifications', {}),
                 ('community_standby_policy', '/standby-policy', {}),
                 ('diagnostics', '/diagnostics', {}),
+                ('calendar_location', '/calendar/location', {}),
             ]:
                 await api.ws_read.__wrapped__(self.hass, self.conn, {
                     'id': 1, 'entry_id': 'one', 'resource': resource,
@@ -54,7 +55,8 @@ class PanelTests(unittest.IsolatedAsyncioTestCase):
                 {'data': {'membership_id': 42, 'title': 'Invoice', 'content_base64': 'encoded'}}))
 
     async def test_invoice_preferences_and_cleanup_are_fixed_scoped_actions(self):
-        actions=[('friend_preferences','PUT','/community/friends/preferences',{'notify_shared_classes':False},{'notify_shared_classes':False}),
+        actions=[('calendar_location_save','PUT','/calendar/location',{'address':'Personal street'},{'address':'Personal street'}),
+                 ('friend_preferences','PUT','/community/friends/preferences',{'notify_shared_classes':False},{'notify_shared_classes':False}),
                  ('friend_invite','POST','/schedule/123/friend-invites',{'schedule_id':123,'friend_user_id':42,'occurrence_token':'a'*32},{'friend_user_id':42,'occurrence_token':'a'*32}),
                  ('friend_nickname','PUT','/community/friends/42/nickname',{'user_id':42,'nickname':'גל'},{'nickname':'גל'}),
                  ('receipt_policy','PUT','/community/receipts/policy',{'auto_save':True},{'auto_save':True}),

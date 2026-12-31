@@ -400,7 +400,8 @@ class GoogleCalendar:
             row = {**(await e.store.get_session(sid) or {}), **outcome}
             indexed[sid] = (row, 'review' if outcome['status'] == 'cancelled_unknown' else 'cancelled')
         identity = await e.store.get_meta('identity') or {}
-        location = ', '.join(v for v in (identity.get('studio_name'), identity.get('address')) if v)
+        from .calendar_location import location as calendar_location
+        location = calendar_location(e.settings, identity, e.store.active_box_id)
         desired = {}
         now = datetime.now(ZoneInfo(e.settings.timezone))
         for sid, (row, kind) in indexed.items():

@@ -576,10 +576,39 @@ def _ics(body: str, filename: str) -> Response:
     )
 
 
-async def _studio_location(s) -> str:
+async def _studio_location(s, *, personal=True) -> str:
+    from .calendar_location import location
     identity = await s.store.get_meta("identity") or {}
-    parts = [identity.get("studio_name"), identity.get("address")]
-    return ", ".join(p for p in parts if p)
+    return location(s.settings, identity, s.syncer.box_id, personal=personal)
+
+
+class CalendarAddressBody(BaseModel):
+    model_config = {'extra': 'forbid'}
+    address: str = Field(strict=True, max_length=500)
+
+
+@router.get('/calendar/location')
+async def calendar_location(request: Request, x_api_key: str | None = Header(None)):
+    from .calendar_location import view
+    require_key(request, x_api_key)
+    return await view(ctx(request))
+
+
+@router.put('/calendar/location')
+async def update_calendar_location(request: Request, body: CalendarAddressBody,
+                                   x_api_key: str | None = Header(None)):
+    from .calendar_location import view
+    require_key(request, x_api_key)
+    s = ctx(request)
+    try:
+        s.settings.set_calendar_address(s.syncer.box_id, body.address)
+    except ValueError as err:
+        raise HTTPException(422, str(err)) from None
+    google = getattr(request.app.state, 'google_calendar', None)
+    queued = bool(google and google.profile().get('enabled'))
+    if queued:
+        s.rules_engine.spawn_in_studio(google.sync, box_id=s.syncer.box_id)
+    return {'ok': True, **await view(s), 'sync_queued': queued}
 
 
 @router.get("/calendar/export")
@@ -599,7 +628,7 @@ async def calendar_export(request: Request, schedule_id: int,
 
 
 @router.get("/calendar/event/{schedule_id}.ics")
-async def calendar_event(request: Request, schedule_id: int):
+async def calendar_event(request: Request, schedule_id: int, x_api_key: str | None = Header(None)):
     """One class as a downloadable file — the one-tap 'add to my calendar'.
 
     Deliberately unauthenticated: it returns a single class from the studio's
@@ -615,21 +644,21 @@ async def calendar_event(request: Request, schedule_id: int):
         build_calendar(
             [session],
             alarms=s.settings.calendar_alarms,
-            location=await _studio_location(s),
+            location=await _studio_location(s, personal=has_key(request, x_api_key)),
         ),
         f"arbox-{schedule_id}.ics",
     )
 
 
 @router.get("/calendar/event/{schedule_id}/google")
-async def calendar_event_google(request: Request, schedule_id: int):
+async def calendar_event_google(request: Request, schedule_id: int, x_api_key: str | None = Header(None)):
     """Bounce straight into Google Calendar with the event prefilled — the
     desktop-browser answer, where a downloaded .ics is an extra step."""
     s = ctx(request)
     session = await s.store.get_session(schedule_id)
     if not session:
         raise HTTPException(404, f"unknown schedule_id {schedule_id}")
-    url = google_calendar_url(session, location=await _studio_location(s))
+    url = google_calendar_url(session, location=await _studio_location(s, personal=has_key(request, x_api_key)))
     if not url:
         raise HTTPException(422, "session has no usable start time")
     return RedirectResponse(url, status_code=302)
@@ -675,6 +704,7 @@ async def summary(request: Request, x_api_key: str | None = Header(None)):
         # the wall-clock times below are studio-local; HA cannot know that on
         # its own, and a HA instance left on UTC published every class hours off
         "timezone": s.settings.timezone,
+        "calendar_location": await _studio_location(s),
         "google_calendar": request.app.state.google_calendar.monitoring_status(),
         "membership": await s.store.get_meta("membership"),
         "memberships": await s.store.get_meta("memberships") or [],

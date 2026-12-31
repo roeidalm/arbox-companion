@@ -1958,9 +1958,8 @@ class RulesEngine:
             return
         try:
             identity = await self.store.get_meta("identity") or {}
-            location = ", ".join(
-                x for x in (identity.get("studio_name"), identity.get("address")) if x
-            )
+            from .calendar_location import location as calendar_location
+            location = calendar_location(self.settings, identity, self.store.active_box_id)
             ics = build_calendar(
                 [session],
                 alarms=self.settings.calendar_alarms,

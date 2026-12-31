@@ -131,7 +131,7 @@
       currentDialog?.close();
       const studio = getStudio(), dialog = element(document, 'dialog'); currentDialog = dialog;
       dialog.dir = 'rtl'; dialog.className = 'native-dialog';
-      const titles = {invite:'הזמנת חבר לשיעור', friends: 'חברים', notifications: 'מרכז ההתראות של Arbox', shop: 'החנות של הסטודיו', diagnostics: 'אבחון המתנה והתראות', policy: session ? 'אישור מקום בשיעור הזה' : 'כשמתפנה מקום בהמתנה'};
+      const titles = {calendar_location:'כתובת לזימונים', invite:'הזמנת חבר לשיעור', friends: 'חברים', notifications: 'מרכז ההתראות של Arbox', shop: 'החנות של הסטודיו', diagnostics: 'אבחון המתנה והתראות', policy: session ? 'אישור מקום בשיעור הזה' : 'כשמתפנה מקום בהמתנה'};
       dialog.setAttribute('aria-label', titles[kind]);
       const heading = element(document, 'h2', titles[kind]), close = element(document, 'button', 'סגירה');
       close.onclick = () => dialog.close();
@@ -139,6 +139,41 @@
       dialog.append(heading, close);
       const current = () => currentDialog === dialog && dialog.open && getStudio() === studio;
       let friendsChanged = false;
+      if (kind === 'calendar_location') {
+        const label = element(document,'label','כתובת לזימונים בסטודיו הזה'), input = element(document,'input');
+        input.type='text';input.maxLength=500;input.setAttribute('aria-label','כתובת לזימונים');input.disabled=true;
+        label.append(input);
+        const original=element(document,'p','','hint'), preview=element(document,'p','','hint');
+        const save=element(document,'button','שמירת כתובת','primary'), reset=element(document,'button','חזרה לכתובת המקורית');
+        save.type=reset.type='button';save.disabled=reset.disabled=true;
+        let data=null,busy=false;
+        const show=()=>{if(data){original.textContent='כתובת הסטודיו: '+(data.original_address||'לא צוינה');
+          preview.textContent='מיקום בזימון: '+[data.studio_name,input.value.trim()||data.original_address].filter(Boolean).join(', ');}};
+        const update=async address=>{
+          if(!current()||!canWrite()||busy||!data)return;
+          busy=true;input.disabled=save.disabled=reset.disabled=true;status.textContent='שומר…';
+          try {
+            const response=await request('/api/calendar/location',studio,{method:'PUT',body:JSON.stringify({address})});
+            if(!current())return;
+            if(response.studio_id!==studio)throw Error('הסטודיו השתנה. פתחו מחדש');
+            data=response;input.value=data.address||'';show();
+            status.textContent=data.sync_queued?'הכתובת נשמרה. אירועי Google המסונכרנים מתעדכנים.':'הכתובת נשמרה ותופיע בזימונים הבאים';
+          } catch(error){if(current())status.textContent=error.message;}
+          finally {if(current()){busy=false;input.disabled=save.disabled=reset.disabled=!canWrite();}}
+        };
+        input.oninput=show;save.onclick=()=>update(input.value);reset.onclick=()=>update('');
+        dialog.append(label,original,preview,element(document,'p','אפשר לשנות בכל רגע או לחזור לכתובת המקורית. אירועי Google מסונכרנים מתעדכנים; זימון שנוסף ידנית מקובץ צריך להוריד מחדש.','hint'),save,reset,status);
+        dialog.addEventListener('close',()=>{dialog.remove();if(currentDialog===dialog)currentDialog=null;},{once:true});
+        target.append(dialog);dialog.showModal();
+        try {
+          const response=await request('/api/calendar/location',studio);
+          if(!current())return;
+          if(response.studio_id!==studio)throw Error('הסטודיו השתנה. פתחו מחדש');
+          data=response;input.value=data.address||'';input.placeholder=data.original_address||'הזינו כתובת';show();
+          input.disabled=save.disabled=reset.disabled=!canWrite();status.textContent=canWrite()?'':'החשבון מוגדר לצפייה בלבד';
+        } catch(error){if(current())status.textContent=error.message;}
+        return;
+      }
       if (kind === 'invite') {
         dialog.className += ' native-friend-invite';
         const meta=element(document,'p','','hint'), search=element(document,'input');
@@ -767,12 +802,13 @@
       }, {once: true});
       dialog.showModal(); await load();
     }
-    for (const [kind, title] of [['friends', 'חברים'], ['notifications', 'מרכז התראות'], ['shop', 'חנות ומנויים'], ['policy', 'כשמתפנה מקום בהמתנה'], ['diagnostics', 'אבחון המתנה והתראות']]) {
+    for (const [kind, title] of [['friends', 'חברים'], ['notifications', 'מרכז התראות'], ['shop', 'חנות ומנויים'], ['policy', 'כשמתפנה מקום בהמתנה'], ['diagnostics', 'אבחון המתנה והתראות'], ['calendar_location','כתובת לזימונים']]) {
       const button = element(document, 'button', title); button.type = 'button'; button.onclick = () => open(kind); buttons.append(button);
     }
     return {close: () => currentDialog?.close(), isOpen: () => currentDialog?.open === true,
       openShop: () => open('shop'),
       openFriends: () => open('friends'),
+      openCalendarLocation: () => open('calendar_location'),
       openInvite: session => open('invite', session),
       openPolicy: session => open('policy', session)};
   }

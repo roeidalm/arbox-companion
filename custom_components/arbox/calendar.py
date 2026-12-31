@@ -28,7 +28,7 @@ async def async_setup_entry(
     ])
 
 
-def _event(session: dict, tz=None) -> CalendarEvent | None:
+def _event(session: dict, tz=None, location='') -> CalendarEvent | None:
     start = session_dt(session, tz=tz)
     if start is None:
         return None
@@ -74,6 +74,7 @@ def _event(session: dict, tz=None) -> CalendarEvent | None:
         start=start,
         end=end,
         description=description,
+        location=location or None,
     )
 
 
@@ -85,7 +86,8 @@ class ArboxCalendarBase(ArboxEntity, CalendarEntity):
     def _events(self) -> list[CalendarEvent]:
         sessions = (self.coordinator.data or {}).get(self._source_key) or []
         tz = self._studio_tz
-        events = [ev for session in sessions if (ev := _event(session, tz))]
+        location = (self.coordinator.data or {}).get('calendar_location', '')
+        events = [ev for session in sessions if (ev := _event(session, tz, location))]
         return sorted(events, key=lambda e: e.start)
 
     @property

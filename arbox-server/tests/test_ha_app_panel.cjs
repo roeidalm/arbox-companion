@@ -74,6 +74,19 @@ test("mutations use only HA websocket with frozen studio and entry context", asy
     },
   ]);
 });
+
+test('calendar addresses use fixed HA transport and reject writes from read-only users', async () => {
+  const {panel,calls}=harness();panel._currentContext={studio_id:7};
+  panel._hass.callWS=async msg=>{calls.push(msg);return {data:{studio_id:7,address:'Street'}};};
+  await panel.nativeRequest('/api/calendar/location',7);
+  await panel.nativeRequest('/api/calendar/location',7,{method:'PUT',body:'{"address":"Street"}'});
+  assert.deepEqual(JSON.parse(JSON.stringify(calls)),[
+    {type:'arbox/panel/read',entry_id:'account-1',resource:'calendar_location',params:{studio_id:7}},
+    {type:'arbox/panel/action',entry_id:'account-1',action:'calendar_location_save',studio_id:7,data:{address:'Street'}}]);
+  panel._entry.can_write=false;
+  await assert.rejects(panel.nativeRequest('/api/calendar/location',7,{method:'PUT',body:'{"address":"Other"}'}));
+  assert.equal(calls.length,2);
+});
 test("view-only and offline clients never send a mutation", async () => {
   const { panel, calls } = harness();
   panel._entry.can_write = false;

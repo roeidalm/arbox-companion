@@ -18,6 +18,7 @@ DEFAULTS: dict = {
     "api_key": None,              # generated on first run
     "kinds_migrated": 0,          # see KINDS_MIGRATION
     "calendar_alarms": [60],      # reminder lead times in minutes; [] = none
+    "calendar_addresses_by_studio": {},
     # externally reachable address, used to build calendar links the
     # phone can open from an HA notification. Empty = no link action.
     "base_url": "",
@@ -652,6 +653,23 @@ class Settings:
         hidden_map[str(active)] = hidden
         self._data["exercise_shortcuts_by_studio"] = pin_map
         self._data["hidden_exercises_by_studio"] = hidden_map
+        self.save()
+
+    def calendar_address(self, studio_id: int) -> str:
+        value = (self._data.get('calendar_addresses_by_studio') or {}).get(str(studio_id), '')
+        return value if isinstance(value, str) else ''
+
+    def set_calendar_address(self, studio_id: int, address: str) -> None:
+        if (type(studio_id) is not int or studio_id < 1 or not isinstance(address, str)
+                or len(address) > 500 or any(ord(c) < 32 and c not in '\r\n\t' for c in address)):
+            raise ValueError('יש להזין כתובת תקינה עד 500 תווים')
+        address = ' '.join(address.split())
+        values = dict(self._data.get('calendar_addresses_by_studio') or {})
+        if address:
+            values[str(studio_id)] = address
+        else:
+            values.pop(str(studio_id), None)
+        self._data['calendar_addresses_by_studio'] = values
         self.save()
 
     def public_view(self) -> dict:

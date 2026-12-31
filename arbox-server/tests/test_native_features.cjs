@@ -16,6 +16,36 @@ const offer = () => ({kind: 'single_class', name: 'שלם על Movement', price:
 const response = () => ({studio_id: 10, schedule_id: 701, options: [offer()]});
 const deferred = () => {let resolve; const promise = new Promise(r => resolve = r); return {promise, resolve};};
 
+test('calendar address editor previews, saves and resets only after an explicit click', async () => {
+  const doc=document(), calls=[];
+  const view={studio_id:10,studio_name:'Studio',address:'',original_address:'Original'};
+  const ui=mount({document:doc,getStudio:()=>10,request:async(path,studio,options)=>{
+    calls.push({path,studio,options});return {...view,address:options?JSON.parse(options.body).address:''};
+  }});
+  await ui.openCalendarLocation();
+  const nodes=descend(doc.body), input=nodes.find(n=>n.type==='text');
+  input.value='Personal';input.oninput();
+  assert.ok(nodes.some(n=>n.textContent==='מיקום בזימון: Studio, Personal'));
+  assert.equal(calls.length,1);
+  await nodes.find(n=>n.textContent==='שמירת כתובת').onclick();
+  assert.deepEqual(calls[1],{path:'/api/calendar/location',studio:10,options:{method:'PUT',body:'{"address":"Personal"}'}});
+  await nodes.find(n=>n.textContent==='חזרה לכתובת המקורית').onclick();
+  assert.equal(JSON.parse(calls[2].options.body).address,'');
+  assert.ok(nodes.some(n=>n.textContent==='מיקום בזימון: Studio, Original'));
+});
+
+test('calendar address cannot write in read-only mode or after changing studios', async () => {
+  for(const readonly of [true,false]){
+    const doc=document(), calls=[];let studio=10;
+    const ui=mount({document:doc,getStudio:()=>studio,canWrite:()=>!readonly,
+      request:async(...args)=>{calls.push(args);return {studio_id:10,address:'',original_address:'Original'};}});
+    await ui.openCalendarLocation();
+    studio=11;
+    await descend(doc.body).find(n=>n.textContent==='שמירת כתובת').onclick();
+    assert.equal(calls.length,1);
+  }
+});
+
 const classView = () => ({studio_id: 10, schedule_id: 701, occurrence_token: 'current-details',
   session: {category_name: 'Movement', date: '2026-12-12', start_time: '18:00'},
   source: 'studio', policy: null, studio_policy: {mode: 'notify', min_hours_before: 4},
